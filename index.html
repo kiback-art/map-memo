@@ -876,6 +876,8 @@
         <button type="button" class="setting-chip" id="toggleAllTracksBtn">연결 동선: 선택 시 표시</button>
         <button type="button" class="setting-chip" id="fitBoundsBtn">표시된 위치 한눈에 보기</button>
         <button type="button" class="setting-chip" id="exportJsonBtn">백업 저장(JSON)</button>
+        <button type="button" class="setting-chip" id="importJsonBtn">백업 불러오기(JSON)</button>
+        <input type="file" id="importFileInput" accept=".json,application/json" style="display:none;" />
         <div class="addr-jump-wrap">
           <input type="text" id="addrSearchInput" class="addr-jump-input" placeholder="주소로 지도 이동 (예: 서산시 대산읍 평신2로 182)" />
           <button type="button" class="setting-chip" id="addrSearchBtn">이동</button>
@@ -1029,6 +1031,19 @@
     </div>
   </div>
 
+  <!-- Import Backup Modal -->
+  <div class="modal-backdrop" id="importModal" role="dialog" aria-modal="true" aria-labelledby="importModalTitle">
+    <div class="confirm-card" style="max-width:380px;">
+      <h3 id="importModalTitle">백업 파일 불러오기</h3>
+      <p id="importSummaryText" style="margin-bottom:14px;"></p>
+      <div style="display:flex; flex-direction:column; gap:8px;">
+        <button type="button" class="btn btn-primary" id="importMergeBtn">기존 메모에 합치기 (추천)</button>
+        <button type="button" class="btn btn-danger" id="importReplaceBtn">기존 데이터 지우고 덮어쓰기</button>
+        <button type="button" class="btn" id="importCancelBtn">취소</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Confirm Delete Modal -->
   <div class="modal-backdrop" id="confirmModal" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
     <div class="confirm-card">
@@ -1140,6 +1155,14 @@
       const toggleAllTracksBtn = document.getElementById('toggleAllTracksBtn');
       const fitBoundsBtn = document.getElementById('fitBoundsBtn');
       const exportJsonBtn = document.getElementById('exportJsonBtn');
+      const importJsonBtn = document.getElementById('importJsonBtn');
+      const importFileInput = document.getElementById('importFileInput');
+      const importModal = document.getElementById('importModal');
+      const importSummaryText = document.getElementById('importSummaryText');
+      const importMergeBtn = document.getElementById('importMergeBtn');
+      const importReplaceBtn = document.getElementById('importReplaceBtn');
+      const importCancelBtn = document.getElementById('importCancelBtn');
+      let pendingImportData = null;
       const addrSearchInput = document.getElementById('addrSearchInput');
       const addrSearchBtn = document.getElementById('addrSearchBtn');
       const toggleListBtn = document.getElementById('toggleListBtn');
@@ -1664,7 +1687,13 @@
       });
 
       exportJsonBtn.addEventListener('click', () => {
-        const blob = new Blob([JSON.stringify(pins, null, 2)], { type: 'application/json' });
+        const payload = {
+          version: 2,
+          exportedAt: new Date().toISOString(),
+          pins,
+          tracks
+        };
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
@@ -1673,7 +1702,86 @@
         a.click();
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
-        showToast('위치 메모 백업 파일(JSON)을 저장했습니다.');
+        showToast('위치 메모와 이동동선 백업(JSON)을 저장했습니다.');
+      });
+
+      importJsonBtn.addEventListener('click', () => {
+        importFileInput.value = '';
+        importFileInput.click();
+      });
+
+      importFileInput.addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const parsed = JSON.parse(String(reader.result || ''));
+            let importedPins = [];
+            let importedTracks = [];
+            if (Array.isArray(parsed)) {
+              importedPins = parsed;
+            } else if (parsed && Array.isArray(parsed.pins)) {
+              importedPins = parsed.pins;
+              importedTracks = Array.isArray(parsed.tracks) ? parsed.tracks : [];
+            } else {
+              throw new Error('Invalid format');
+            }
+            pendingImportData = { pins: importedPins, tracks: importedTracks };
+            importSummaryText.textContent =
+              '위치 메모 ' + importedPins.length + '곳, 이동동선 ' + importedTracks.length + '개가 들어있습니다. 어떻게 불러올까요?';
+            importModal.classList.add('open');
+          } catch (err) {
+            showToast('올바른 지도 메모 백업(JSON) 파일이 아닙니다.');
+          }
+        };
+        reader.readAsText(file);
+      });
+
+      importCancelBtn.addEventListener('click', () => {
+        pendingImportData = null;
+        importModal.classList.remove('open');
+      });
+
+      importMergeBtn.addEventListener('click', () => {
+        if (!pendingImportData) return;
+        const existingPinIds = new Set(pins.map((p) => p.id));
+        const existingTrackIds = new Set(tracks.map((t) => t.id));
+        let addedPins = 0;
+        let addedTracks = 0;
+        pendingImportData.pins.forEach((p) => {
+          if (p && typeof p.lat === 'number' && typeof p.lng === 'number' && !existingPinIds.has(p.id)) {
+            pins.push(p);
+            addedPins++;
+          }
+        });
+        pendingImportData.tracks.forEach((t) => {
+          if (t && Array.isArray(t.points) && !existingTrackIds.has(t.id)) {
+            tracks.push(t);
+            addedTracks++;
+          }
+        });
+        savePins();
+        saveTracks();
+        render();
+        fitVisiblePins();
+        pendingImportData = null;
+        importModal.classList.remove('open');
+        showToast('위치 ' + addedPins + '곳, 동선 ' + addedTracks + '개를 합쳤습니다.');
+      });
+
+      importReplaceBtn.addEventListener('click', () => {
+        if (!pendingImportData) return;
+        pins = pendingImportData.pins.filter((p) => p && typeof p.lat === 'number' && typeof p.lng === 'number');
+        tracks = pendingImportData.tracks.filter((t) => t && Array.isArray(t.points));
+        selectedTrackId = null;
+        savePins();
+        saveTracks();
+        render();
+        fitVisiblePins();
+        pendingImportData = null;
+        importModal.classList.remove('open');
+        showToast('백업 파일로 데이터를 복원했습니다.');
       });
 
       toggleListBtn.addEventListener('click', () => {
