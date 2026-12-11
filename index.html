@@ -1,0 +1,1580 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="지도 메모" />
+  <meta name="theme-color" content="#2563eb" />
+  <title>지도 메모 - 위치 기반 개인 메모장</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%232563eb'/%3E%3Cpath d='M50 20c-13.8 0-25 11.2-25 25 0 18.7 25 37 25 37s25-18.3 25-37c0-13.8-11.2-25-25-25zm0 34a9 9 0 1 1 0-18 9 9 0 0 1 0 18z' fill='%23ffffff'/%3E%3C/svg%3E" />
+  <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%232563eb'/%3E%3Cpath d='M50 20c-13.8 0-25 11.2-25 25 0 18.7 25 37 25 37s25-18.3 25-37c0-13.8-11.2-25-25-25zm0 34a9 9 0 1 1 0-18 9 9 0 0 1 0 18z' fill='%23ffffff'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-2: #f1f5f9;
+      --text: #0f172a;
+      --text-muted: #64748b;
+      --border: #e2e8f0;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --primary-soft: #eff6ff;
+      --danger: #dc2626;
+      --shadow: 0 4px 14px rgba(15, 23, 42, 0.1);
+      --shadow-lg: 0 14px 36px rgba(15, 23, 42, 0.18);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Noto Sans KR", "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      overflow: hidden;
+    }
+
+    .app-shell {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      height: 100dvh;
+    }
+
+    /* Top Bar */
+    .topbar {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: calc(10px + env(safe-area-inset-top)) 14px 10px;
+      z-index: 30;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .topbar-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .brand-badge {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: var(--primary);
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .brand-title {
+      font-size: 1.05rem;
+      font-weight: 700;
+      margin: 0;
+      white-space: nowrap;
+    }
+
+    .pin-count {
+      font-size: 0.76rem;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--primary-soft);
+      color: var(--primary);
+      flex-shrink: 0;
+    }
+
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .icon-btn {
+      height: 36px;
+      min-width: 36px;
+      padding: 0 9px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 0.82rem;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      cursor: pointer;
+    }
+
+    .icon-btn:hover {
+      background: var(--surface-2);
+    }
+
+    .icon-btn.active {
+      background: var(--primary-soft);
+      border-color: var(--primary);
+      color: var(--primary);
+    }
+
+    .btn-add {
+      height: 36px;
+      padding: 0 12px;
+      border-radius: 10px;
+      border: none;
+      background: var(--primary);
+      color: #fff;
+      font-size: 0.85rem;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .btn-add:hover {
+      background: var(--primary-hover);
+    }
+
+    /* Search & Filter Row */
+    .filter-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .search-box {
+      position: relative;
+      flex: 1 1 200px;
+      min-width: 160px;
+    }
+
+    .search-box svg {
+      position: absolute;
+      left: 10px;
+      top: 50%;
+      transform: translateY(-50%);
+      color: var(--text-muted);
+      pointer-events: none;
+    }
+
+    .search-input {
+      width: 100%;
+      height: 36px;
+      padding: 0 30px 0 32px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 0.88rem;
+      outline: none;
+    }
+
+    .search-input:focus {
+      background: var(--surface);
+      border-color: var(--primary);
+    }
+
+    .search-clear {
+      position: absolute;
+      right: 6px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      border: none;
+      background: var(--border);
+      color: var(--text-muted);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      font-size: 12px;
+      line-height: 1;
+    }
+
+    .search-clear.visible {
+      display: flex;
+    }
+
+    .category-pills {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      padding-bottom: 1px;
+    }
+
+    .category-pills::-webkit-scrollbar {
+      display: none;
+    }
+
+    .cat-pill {
+      flex-shrink: 0;
+      height: 32px;
+      padding: 0 11px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-muted);
+      font-size: 0.8rem;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      cursor: pointer;
+    }
+
+    .cat-pill.active {
+      background: var(--text);
+      border-color: var(--text);
+      color: #fff;
+    }
+
+    .cat-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+
+    /* Display Settings Drawer Bar */
+    .settings-bar {
+      display: none;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: 12px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      font-size: 0.82rem;
+    }
+
+    .settings-bar.open {
+      display: flex;
+    }
+
+    .setting-chip {
+      height: 30px;
+      padding: 0 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .setting-chip.active {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+    }
+
+    .addr-jump-wrap {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex: 1 1 220px;
+    }
+
+    .addr-jump-input {
+      flex: 1;
+      height: 30px;
+      padding: 0 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 0.78rem;
+      outline: none;
+    }
+
+    /* Main Map Workspace */
+    .workspace {
+      position: relative;
+      flex: 1 1 auto;
+      min-height: 400px;
+      display: flex;
+      overflow: hidden;
+    }
+
+    #map {
+      width: 100%;
+      height: 100%;
+      min-height: 400px;
+      z-index: 1;
+    }
+
+    .map-hint {
+      position: absolute;
+      bottom: calc(18px + env(safe-area-inset-bottom));
+      left: 12px;
+      background: rgba(15, 23, 42, 0.82);
+      color: #fff;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.76rem;
+      font-weight: 500;
+      z-index: 15;
+      pointer-events: none;
+      white-space: nowrap;
+      box-shadow: var(--shadow);
+    }
+
+    .map-floating-controls {
+      position: absolute;
+      right: 12px;
+      bottom: calc(18px + env(safe-area-inset-bottom));
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      z-index: 15;
+    }
+
+    .float-btn {
+      height: 40px;
+      padding: 0 12px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 0.82rem;
+      font-weight: 600;
+      box-shadow: var(--shadow);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      cursor: pointer;
+    }
+
+    .float-btn:hover {
+      background: var(--surface-2);
+    }
+
+    /* Custom Marker & Permanent Label */
+    .custom-pin-wrap {
+      background: transparent;
+      border: none;
+    }
+
+    .leaflet-tooltip.pin-title-label {
+      background: rgba(255, 255, 255, 0.96);
+      color: #0f172a;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 3px 8px;
+      font-size: 12px;
+      font-weight: 700;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.16);
+      white-space: nowrap;
+      cursor: pointer;
+      pointer-events: auto;
+    }
+
+    .leaflet-tooltip.pin-title-label::before {
+      border-top-color: #cbd5e1;
+    }
+
+    /* Side / Bottom List Drawer */
+    .list-drawer {
+      position: absolute;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      width: 100%;
+      max-width: 340px;
+      background: var(--surface);
+      border-left: 1px solid var(--border);
+      box-shadow: var(--shadow-lg);
+      z-index: 25;
+      display: none;
+      flex-direction: column;
+    }
+
+    .list-drawer.open {
+      display: flex;
+    }
+
+    .drawer-header {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-weight: 700;
+      font-size: 0.95rem;
+    }
+
+    .drawer-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .place-item {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 11px 12px;
+      background: var(--bg);
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      transition: border-color 0.15s ease;
+    }
+
+    .place-item:hover {
+      border-color: var(--primary);
+    }
+
+    .place-item-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .place-item-title {
+      font-weight: 700;
+      font-size: 0.92rem;
+      margin: 0;
+    }
+
+    .place-item-cat {
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 6px;
+      color: #fff;
+      flex-shrink: 0;
+    }
+
+    .place-item-memo {
+      font-size: 0.82rem;
+      color: var(--text-muted);
+      margin: 0;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    /* Modals */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.55);
+      backdrop-filter: blur(2px);
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+      z-index: 60;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    @media (min-width: 640px) {
+      .modal-backdrop {
+        align-items: center;
+        padding: 16px;
+      }
+    }
+
+    .modal-card {
+      width: 100%;
+      max-width: 500px;
+      max-height: 90vh;
+      background: var(--surface);
+      border-radius: 20px 20px 0 0;
+      box-shadow: var(--shadow-lg);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    @media (min-width: 640px) {
+      .modal-card {
+        border-radius: 18px;
+      }
+    }
+
+    .modal-header {
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .modal-header h2 {
+      margin: 0;
+      font-size: 1.05rem;
+      font-weight: 700;
+    }
+
+    .modal-body {
+      padding: 16px 18px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .field-label {
+      display: block;
+      font-size: 0.8rem;
+      font-weight: 700;
+      color: var(--text-muted);
+      margin-bottom: 5px;
+    }
+
+    .text-input, .text-area {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 0.92rem;
+      font-family: inherit;
+      outline: none;
+    }
+
+    .text-input:focus, .text-area:focus {
+      border-color: var(--primary);
+      background: var(--surface);
+    }
+
+    .text-area {
+      min-height: 96px;
+      resize: vertical;
+      line-height: 1.5;
+    }
+
+    .coord-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .cat-select-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .cat-choice {
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .cat-choice.active {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+    }
+
+    .detail-box {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      font-size: 0.92rem;
+      white-space: pre-wrap;
+      line-height: 1.55;
+    }
+
+    .detail-meta {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 0.82rem;
+      color: var(--text-muted);
+    }
+
+    .modal-footer {
+      padding: 12px 18px calc(14px + env(safe-area-inset-bottom));
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .btn {
+      height: 38px;
+      padding: 0 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 0.86rem;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+    }
+
+    .btn-primary {
+      border: none;
+      background: var(--primary);
+      color: #fff;
+    }
+
+    .btn-danger {
+      border: none;
+      background: var(--danger);
+      color: #fff;
+    }
+
+    .btn-google {
+      background: #ecfdf5;
+      border-color: #a7f3d0;
+      color: #065f46;
+    }
+
+    .confirm-card {
+      width: calc(100% - 32px);
+      max-width: 340px;
+      background: var(--surface);
+      border-radius: 16px;
+      padding: 18px;
+      margin: auto;
+      box-shadow: var(--shadow-lg);
+    }
+
+    .confirm-card h3 {
+      margin: 0 0 8px;
+      font-size: 1rem;
+    }
+
+    .confirm-card p {
+      margin: 0 0 16px;
+      font-size: 0.88rem;
+      color: var(--text-muted);
+    }
+
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: calc(26px + env(safe-area-inset-bottom));
+      transform: translateX(-50%) translateY(14px);
+      background: #0f172a;
+      color: #fff;
+      padding: 9px 16px;
+      border-radius: 999px;
+      font-size: 0.84rem;
+      font-weight: 500;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      z-index: 90;
+      white-space: nowrap;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="topbar-row">
+        <div class="brand">
+          <div class="brand-badge" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/>
+            </svg>
+          </div>
+          <h1 class="brand-title">지도 메모</h1>
+          <span class="pin-count" id="pinCountBadge">0곳</span>
+        </div>
+
+        <div class="top-actions">
+          <button type="button" class="icon-btn" id="toggleSettingsBtn" title="표시 필터 및 지도 설정">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line>
+              <line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line>
+              <line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line>
+              <line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line><line x1="17" y1="16" x2="23" y2="16"></line>
+            </svg>
+            보기설정
+          </button>
+          <button type="button" class="icon-btn" id="toggleListBtn" title="저장된 위치 목록">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line>
+              <line x1="3" y1="6" x2="3.01" y2="6"></line><line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line>
+            </svg>
+            목록
+          </button>
+          <button type="button" class="btn-add" id="openNewModalBtn">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line>
+            </svg>
+            위치 추가
+          </button>
+        </div>
+      </div>
+
+      <div class="filter-bar">
+        <div class="search-box">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+          </svg>
+          <input type="search" id="searchInput" class="search-input" placeholder="저장한 제목, 메모, 위치 검색..." autocomplete="off" />
+          <button type="button" id="searchClearBtn" class="search-clear" aria-label="검색 지우기">✕</button>
+        </div>
+
+        <div class="category-pills" id="categoryFilterRow">
+          <button type="button" class="cat-pill active" data-cat="전체">전체</button>
+          <button type="button" class="cat-pill" data-cat="자재/현장"><span class="cat-dot" style="background:#2563eb;"></span>자재/현장</button>
+          <button type="button" class="cat-pill" data-cat="거래처"><span class="cat-dot" style="background:#7c3aed;"></span>거래처</button>
+          <button type="button" class="cat-pill" data-cat="맛집"><span class="cat-dot" style="background:#ea580c;"></span>맛집</button>
+          <button type="button" class="cat-pill" data-cat="개인"><span class="cat-dot" style="background:#16a34a;"></span>개인</button>
+        </div>
+      </div>
+
+      <div class="settings-bar" id="settingsBar">
+        <button type="button" class="setting-chip active" id="toggleLabelsBtn">제목 라벨: 항상 표시</button>
+        <button type="button" class="setting-chip active" id="toggleTileBtn">지도: 위성 세부지도</button>
+        <button type="button" class="setting-chip" id="fitBoundsBtn">표시된 위치 한눈에 보기</button>
+        <button type="button" class="setting-chip" id="exportJsonBtn">백업 저장(JSON)</button>
+        <div class="addr-jump-wrap">
+          <input type="text" id="addrSearchInput" class="addr-jump-input" placeholder="주소로 지도 이동 (예: 서산시 대산읍 평신2로 182)" />
+          <button type="button" class="setting-chip" id="addrSearchBtn">이동</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <div id="map"></div>
+      <div class="map-hint">지도를 탭하면 그 위치에 바로 메모를 추가할 수 있어요</div>
+
+      <div class="map-floating-controls">
+        <button type="button" class="float-btn" id="myLocationBtn" title="내 현재 위치에 메모 추가">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="3 11 22 2 13 21 11 13 3 11"></polygon>
+          </svg>
+          현재 위치
+        </button>
+      </div>
+
+      <aside class="list-drawer" id="listDrawer" aria-label="저장된 위치 목록">
+        <div class="drawer-header">
+          <span>저장된 위치 목록</span>
+          <button type="button" class="icon-btn" id="closeDrawerBtn" style="height:30px; min-width:30px;">✕</button>
+        </div>
+        <div class="drawer-body" id="drawerListBody"></div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Detail View Modal -->
+  <div class="modal-backdrop" id="detailModal" role="dialog" aria-modal="true" aria-labelledby="detailTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="detailTitle">위치 상세정보</h2>
+        <button type="button" class="icon-btn" id="closeDetailBtn" style="height:32px; min-width:32px;">✕</button>
+      </div>
+      <div class="modal-body">
+        <div style="display:flex; align-items:center; gap:8px;">
+          <span class="place-item-cat" id="detailCatBadge">자재/현장</span>
+          <span style="font-size:0.8rem; color:var(--text-muted);" id="detailDate"></span>
+        </div>
+        <div class="detail-box" id="detailMemoBody"></div>
+        <div class="detail-meta">
+          <span id="detailAddressNote"></span>
+          <span id="detailCoordsText"></span>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <div style="display:flex; gap:6px;">
+          <a href="https://www.google.com/maps" target="_blank" rel="noopener noreferrer" class="btn btn-google" id="openGoogleMapsLink">구글 지도 열기</a>
+          <button type="button" class="btn" id="copyCoordsBtn">좌표 복사</button>
+        </div>
+        <div style="display:flex; gap:6px;">
+          <button type="button" class="btn btn-danger" id="detailDeleteBtn">삭제</button>
+          <button type="button" class="btn btn-primary" id="detailEditBtn">수정</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add / Edit Modal -->
+  <div class="modal-backdrop" id="formModal" role="dialog" aria-modal="true" aria-labelledby="formModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="formModalTitle">새 위치 메모</h2>
+        <button type="button" class="icon-btn" id="closeFormBtn" style="height:32px; min-width:32px;">✕</button>
+      </div>
+      <div class="modal-body">
+        <div>
+          <label class="field-label" for="pinTitleInput">제목 (지도에 표시될 이름)</label>
+          <input type="text" id="pinTitleInput" class="text-input" placeholder="예: A동 자재 하역장, 대산공장 정문" maxlength="50" />
+        </div>
+
+        <div>
+          <span class="field-label">카테고리</span>
+          <div class="cat-select-row" id="formCatGroup">
+            <button type="button" class="cat-choice active" data-cat="자재/현장">자재/현장</button>
+            <button type="button" class="cat-choice" data-cat="거래처">거래처</button>
+            <button type="button" class="cat-choice" data-cat="맛집">맛집</button>
+            <button type="button" class="cat-choice" data-cat="개인">개인</button>
+          </div>
+        </div>
+
+        <div>
+          <label class="field-label" for="pinMemoInput">상세 메모</label>
+          <textarea id="pinMemoInput" class="text-area" placeholder="출입 방법, 담당자 연락처, 주의사항 등 기억할 내용을 적어주세요."></textarea>
+        </div>
+
+        <div>
+          <label class="field-label" for="pinAddressInput">위치 참고 메모 (선택)</label>
+          <input type="text" id="pinAddressInput" class="text-input" placeholder="예: 충남 서산시 대산읍 평신2로 182" />
+        </div>
+
+        <div>
+          <label class="field-label" for="googleUrlPasteInput">구글 지도 링크 또는 좌표 붙여넣기 (선택)</label>
+          <input type="text" id="googleUrlPasteInput" class="text-input" placeholder="구글 지도 URL이나 '37.016111, 126.413333' 붙여넣기" />
+        </div>
+
+        <div class="coord-row">
+          <div>
+            <label class="field-label" for="pinLatInput">위도 (Lat)</label>
+            <input type="number" step="any" id="pinLatInput" class="text-input" />
+          </div>
+          <div>
+            <label class="field-label" for="pinLngInput">경도 (Lng)</label>
+            <input type="number" step="any" id="pinLngInput" class="text-input" />
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn" id="cancelFormBtn">취소</button>
+        <button type="button" class="btn btn-primary" id="saveFormBtn">저장하기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Confirm Delete Modal -->
+  <div class="modal-backdrop" id="confirmModal" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+    <div class="confirm-card">
+      <h3 id="confirmTitle">이 위치 메모를 삭제할까요?</h3>
+      <p>삭제하면 지도와 목록에서 영구히 제거됩니다.</p>
+      <div style="display:flex; justify-content:flex-end; gap:8px;">
+        <button type="button" class="btn" id="confirmCancelBtn">취소</button>
+        <button type="button" class="btn btn-danger" id="confirmDeleteBtn">삭제</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    (function () {
+      const STORAGE_KEY = 'map_memo_pins_v2';
+      const SETTINGS_KEY = 'map_memo_settings_v2';
+
+      const CAT_COLORS = {
+        '자재/현장': '#2563eb',
+        '거래처': '#7c3aed',
+        '맛집': '#ea580c',
+        '개인': '#16a34a'
+      };
+
+      const DEFAULT_PINS = [
+        {
+          id: 'pin-daesan-182',
+          title: '평신2로 182 (대산공장)',
+          category: '자재/현장',
+          memo: '충남 서산시 대산읍 평신2로 182 현장.\n위성 세부지도에서 도로·설비 동선을 확대해 바로 핀을 찍고 메모를 남길 수 있습니다.',
+          addressNote: '충청남도 서산시 대산읍 평신2로 182',
+          lat: 37.016111,
+          lng: 126.413333,
+          updatedAt: Date.now() - 1000 * 60 * 10
+        },
+        {
+          id: 'pin-daejuk',
+          title: '대죽자원비축산업단지',
+          category: '거래처',
+          memo: '인근 산업단지 참고 지점.\n방문 전 출입 절차 및 담당자 확인.',
+          addressNote: '충청남도 서산시 대산읍 대죽리',
+          lat: 37.003588,
+          lng: 126.401626,
+          updatedAt: Date.now() - 1000 * 60 * 60
+        },
+        {
+          id: 'pin-seoul',
+          title: '서울역 물류 미팅 포인트',
+          category: '거래처',
+          memo: '협력사 미팅 및 샘플 수령 장소.',
+          addressNote: '서울특별시 용산구 한강대로 405',
+          lat: 37.554679,
+          lng: 126.970607,
+          updatedAt: Date.now() - 1000 * 60 * 180
+        }
+      ];
+
+      let pins = [];
+      let filterCategory = '전체';
+      let searchQuery = '';
+      let showLabels = true;
+      let mapStyle = 'satellite'; // 'satellite' | 'street' | 'osm_kr'
+      let activePinId = null;
+      let editingPinId = null;
+      let formCategory = '자재/현장';
+
+      // Map setup centered on 충남 서산시 대산읍 평신2로 182
+      const map = L.map('map', { zoomControl: true }).setView([37.016111, 126.413333], 15);
+      const satelliteLayer = L.tileLayer(
+        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+        { maxZoom: 18, attribution: 'Tiles &copy; Esri' }
+      );
+      const streetLayer = L.tileLayer(
+        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+        { maxZoom: 18, attribution: 'Tiles &copy; Esri' }
+      );
+      const osmKrLayer = L.tileLayer(
+        'https://tiles.osm.kr/hot/{z}/{x}/{y}.png',
+        { maxZoom: 19, attribution: '&copy; OpenStreetMap Korea' }
+      );
+      const markerLayerGroup = L.layerGroup().addTo(map);
+
+      // DOM Elements
+      const pinCountBadge = document.getElementById('pinCountBadge');
+      const searchInput = document.getElementById('searchInput');
+      const searchClearBtn = document.getElementById('searchClearBtn');
+      const categoryFilterRow = document.getElementById('categoryFilterRow');
+      const toggleSettingsBtn = document.getElementById('toggleSettingsBtn');
+      const settingsBar = document.getElementById('settingsBar');
+      const toggleLabelsBtn = document.getElementById('toggleLabelsBtn');
+      const toggleTileBtn = document.getElementById('toggleTileBtn');
+      const fitBoundsBtn = document.getElementById('fitBoundsBtn');
+      const exportJsonBtn = document.getElementById('exportJsonBtn');
+      const addrSearchInput = document.getElementById('addrSearchInput');
+      const addrSearchBtn = document.getElementById('addrSearchBtn');
+      const toggleListBtn = document.getElementById('toggleListBtn');
+      const listDrawer = document.getElementById('listDrawer');
+      const closeDrawerBtn = document.getElementById('closeDrawerBtn');
+      const drawerListBody = document.getElementById('drawerListBody');
+      const openNewModalBtn = document.getElementById('openNewModalBtn');
+      const myLocationBtn = document.getElementById('myLocationBtn');
+
+      // Detail Modal
+      const detailModal = document.getElementById('detailModal');
+      const detailTitle = document.getElementById('detailTitle');
+      const detailCatBadge = document.getElementById('detailCatBadge');
+      const detailDate = document.getElementById('detailDate');
+      const detailMemoBody = document.getElementById('detailMemoBody');
+      const detailAddressNote = document.getElementById('detailAddressNote');
+      const detailCoordsText = document.getElementById('detailCoordsText');
+      const openGoogleMapsLink = document.getElementById('openGoogleMapsLink');
+      const copyCoordsBtn = document.getElementById('copyCoordsBtn');
+      const detailDeleteBtn = document.getElementById('detailDeleteBtn');
+      const detailEditBtn = document.getElementById('detailEditBtn');
+      const closeDetailBtn = document.getElementById('closeDetailBtn');
+
+      // Form Modal
+      const formModal = document.getElementById('formModal');
+      const formModalTitle = document.getElementById('formModalTitle');
+      const pinTitleInput = document.getElementById('pinTitleInput');
+      const formCatGroup = document.getElementById('formCatGroup');
+      const pinMemoInput = document.getElementById('pinMemoInput');
+      const pinAddressInput = document.getElementById('pinAddressInput');
+      const googleUrlPasteInput = document.getElementById('googleUrlPasteInput');
+      const pinLatInput = document.getElementById('pinLatInput');
+      const pinLngInput = document.getElementById('pinLngInput');
+      const closeFormBtn = document.getElementById('closeFormBtn');
+      const cancelFormBtn = document.getElementById('cancelFormBtn');
+      const saveFormBtn = document.getElementById('saveFormBtn');
+
+      // Confirm Modal
+      const confirmModal = document.getElementById('confirmModal');
+      const confirmCancelBtn = document.getElementById('confirmCancelBtn');
+      const confirmDeleteBtn = document.getElementById('confirmDeleteBtn');
+      const toastEl = document.getElementById('toast');
+
+      let toastTimer = null;
+
+      function showToast(msg) {
+        toastEl.textContent = msg;
+        toastEl.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2500);
+      }
+
+      function loadState() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw === null) {
+            pins = DEFAULT_PINS.slice();
+            savePins();
+          } else {
+            const parsed = JSON.parse(raw);
+            pins = Array.isArray(parsed) ? parsed : [];
+          }
+        } catch (e) {
+          pins = DEFAULT_PINS.slice();
+        }
+
+        try {
+          const sRaw = localStorage.getItem(SETTINGS_KEY);
+          if (sRaw) {
+            const s = JSON.parse(sRaw);
+            if (typeof s.showLabels === 'boolean') showLabels = s.showLabels;
+            if (['satellite', 'street', 'osm_kr'].includes(s.mapStyle)) mapStyle = s.mapStyle;
+          }
+        } catch (e) {}
+      }
+
+      function savePins() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(pins));
+        } catch (e) {
+          showToast('저장 공간에 기록할 수 없습니다.');
+        }
+      }
+
+      function saveSettings() {
+        try {
+          localStorage.setItem(SETTINGS_KEY, JSON.stringify({ showLabels, mapStyle }));
+        } catch (e) {}
+      }
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function createPinIcon(color) {
+        return L.divIcon({
+          className: 'custom-pin-wrap',
+          html:
+            '<svg width="30" height="38" viewBox="0 0 30 38" xmlns="http://www.w3.org/2000/svg">' +
+              '<path d="M15 1C7.82 1 2 6.82 2 14c0 9.75 13 22.5 13 22.5S28 23.75 28 14C28 6.82 22.18 1 15 1z" fill="' + color + '" stroke="#ffffff" stroke-width="2"/>' +
+              '<circle cx="15" cy="14" r="5" fill="#ffffff"/>' +
+            '</svg>',
+          iconSize: [30, 38],
+          iconAnchor: [15, 37]
+        });
+      }
+
+      function getFilteredPins() {
+        const q = searchQuery.trim().toLowerCase();
+        return pins.filter((p) => {
+          if (filterCategory !== '전체' && p.category !== filterCategory) return false;
+          if (q) {
+            const hay = [p.title, p.memo, p.addressNote, p.category].join(' ').toLowerCase();
+            return hay.includes(q);
+          }
+          return true;
+        });
+      }
+
+      function syncSettingsUI() {
+        toggleLabelsBtn.textContent = showLabels ? '제목 라벨: 항상 표시' : '제목 라벨: 숨김';
+        toggleLabelsBtn.classList.toggle('active', showLabels);
+
+        const styleLabels = {
+          satellite: '지도: 위성 세부지도',
+          street: '지도: 일반 지도(Esri)',
+          osm_kr: '지도: 한국 상세(OSM)'
+        };
+        toggleTileBtn.textContent = styleLabels[mapStyle] || '지도: 위성 세부지도';
+        toggleTileBtn.classList.toggle('active', mapStyle === 'satellite');
+
+        [satelliteLayer, streetLayer, osmKrLayer].forEach((layer) => {
+          if (map.hasLayer(layer)) map.removeLayer(layer);
+        });
+        if (mapStyle === 'satellite') satelliteLayer.addTo(map);
+        else if (mapStyle === 'osm_kr') osmKrLayer.addTo(map);
+        else streetLayer.addTo(map);
+      }
+
+      function render() {
+        const visible = getFilteredPins();
+        pinCountBadge.textContent = visible.length + '곳';
+        markerLayerGroup.clearLayers();
+
+        visible.forEach((p) => {
+          const color = CAT_COLORS[p.category] || '#2563eb';
+          const marker = L.marker([p.lat, p.lng], { icon: createPinIcon(color) });
+
+          if (showLabels) {
+            marker.bindTooltip(escapeHtml(p.title), {
+              permanent: true,
+              direction: 'top',
+              offset: [0, -34],
+              className: 'pin-title-label'
+            });
+          }
+
+          marker.on('click', () => openDetail(p.id));
+          marker.addTo(markerLayerGroup);
+
+          if (showLabels) {
+            const tt = marker.getTooltip();
+            if (tt) {
+              setTimeout(() => {
+                const el = tt.getElement();
+                if (el) {
+                  el.addEventListener('click', (ev) => {
+                    ev.stopPropagation();
+                    openDetail(p.id);
+                  });
+                }
+              }, 0);
+            }
+          }
+        });
+
+        renderDrawerList(visible);
+      }
+
+      function renderDrawerList(visible) {
+        if (visible.length === 0) {
+          drawerListBody.innerHTML = '<p style="text-align:center; color:var(--text-muted); font-size:0.88rem; margin-top:28px;">조건에 맞는 위치 메모가 없습니다.</p>';
+          return;
+        }
+
+        drawerListBody.innerHTML = visible
+          .slice()
+          .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+          .map((p) => {
+            const color = CAT_COLORS[p.category] || '#2563eb';
+            return (
+              '<div class="place-item" data-id="' + escapeHtml(p.id) + '">' +
+                '<div class="place-item-top">' +
+                  '<h3 class="place-item-title">' + escapeHtml(p.title) + '</h3>' +
+                  '<span class="place-item-cat" style="background:' + color + ';">' + escapeHtml(p.category) + '</span>' +
+                '</div>' +
+                '<p class="place-item-memo">' + escapeHtml(p.memo || p.addressNote || '메모 없음') + '</p>' +
+              '</div>'
+            );
+          })
+          .join('');
+      }
+
+      function fitVisiblePins() {
+        const visible = getFilteredPins();
+        if (visible.length === 0) {
+          showToast('표시할 위치가 없습니다.');
+          return;
+        }
+        if (visible.length === 1) {
+          map.flyTo([visible[0].lat, visible[0].lng], 16);
+          return;
+        }
+        const bounds = L.latLngBounds(visible.map((p) => [p.lat, p.lng]));
+        map.fitBounds(bounds, { padding: [75, 60] });
+      }
+
+      async function jumpToAddress() {
+        const q = addrSearchInput.value.trim();
+        if (!q) {
+          showToast('이동할 주소나 장소명을 입력해 주세요.');
+          return;
+        }
+        const parsed = parseCoordsFromInput(q);
+        if (parsed) {
+          map.flyTo(parsed, 16);
+          showToast('입력한 좌표로 이동했습니다.');
+          return;
+        }
+        showToast('주소를 검색하는 중...');
+        try {
+          const res = await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&q=' + encodeURIComponent(q));
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          const data = await res.json();
+          if (Array.isArray(data) && data.length > 0) {
+            const lat = parseFloat(data[0].lat);
+            const lon = parseFloat(data[0].lon);
+            map.flyTo([lat, lon], 16);
+            showToast('검색된 위치로 이동했습니다.');
+          } else {
+            showToast('해당 주소를 찾지 못했습니다. 위·경도나 구글 지도 링크를 입력해 보세요.');
+          }
+        } catch (err) {
+          showToast('주소 검색에 실패했습니다. 위·경도 좌표를 직접 입력해 보세요.');
+        }
+      }
+
+      function openDetail(pinId) {
+        const p = pins.find((item) => item.id === pinId);
+        if (!p) return;
+        activePinId = pinId;
+        detailTitle.textContent = p.title;
+        detailCatBadge.textContent = p.category;
+        detailCatBadge.style.background = CAT_COLORS[p.category] || '#2563eb';
+        const d = new Date(p.updatedAt || Date.now());
+        detailDate.textContent = d.getFullYear() + '.' + (d.getMonth() + 1) + '.' + d.getDate() + ' 저장';
+        detailMemoBody.textContent = p.memo && p.memo.trim() ? p.memo : '작성된 상세 메모가 없습니다.';
+        detailAddressNote.textContent = p.addressNote ? '참고 위치: ' + p.addressNote : '';
+        detailCoordsText.textContent = '좌표: ' + Number(p.lat).toFixed(6) + ', ' + Number(p.lng).toFixed(6);
+        openGoogleMapsLink.href = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(p.lat + ',' + p.lng);
+        detailModal.classList.add('open');
+      }
+
+      function closeDetail() {
+        detailModal.classList.remove('open');
+      }
+
+      function syncFormCategoryUI() {
+        formCatGroup.querySelectorAll('.cat-choice').forEach((btn) => {
+          btn.classList.toggle('active', btn.dataset.cat === formCategory);
+        });
+      }
+
+      function openForm(pinId, presetLat, presetLng) {
+        editingPinId = pinId || null;
+        googleUrlPasteInput.value = '';
+        if (editingPinId) {
+          const p = pins.find((item) => item.id === editingPinId);
+          if (!p) return;
+          formModalTitle.textContent = '위치 메모 수정';
+          pinTitleInput.value = p.title;
+          formCategory = p.category || '자재/현장';
+          pinMemoInput.value = p.memo || '';
+          pinAddressInput.value = p.addressNote || '';
+          pinLatInput.value = Number(p.lat).toFixed(6);
+          pinLngInput.value = Number(p.lng).toFixed(6);
+        } else {
+          formModalTitle.textContent = '새 위치 메모 추가';
+          pinTitleInput.value = '';
+          formCategory = filterCategory !== '전체' ? filterCategory : '자재/현장';
+          pinMemoInput.value = '';
+          pinAddressInput.value = '';
+          const center = map.getCenter();
+          pinLatInput.value = (typeof presetLat === 'number' ? presetLat : center.lat).toFixed(6);
+          pinLngInput.value = (typeof presetLng === 'number' ? presetLng : center.lng).toFixed(6);
+        }
+        syncFormCategoryUI();
+        formModal.classList.add('open');
+        setTimeout(() => pinTitleInput.focus(), 60);
+      }
+
+      function closeForm() {
+        formModal.classList.remove('open');
+        editingPinId = null;
+      }
+
+      function parseCoordsFromInput(text) {
+        const raw = text.trim();
+        if (!raw) return null;
+        const atMatch = raw.match(/@(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/);
+        if (atMatch) return [parseFloat(atMatch[1]), parseFloat(atMatch[2])];
+        const qMatch = raw.match(/[?&](?:q|ll|query)=(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/);
+        if (qMatch) return [parseFloat(qMatch[1]), parseFloat(qMatch[2])];
+        const plainMatch = raw.match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
+        if (plainMatch) return [parseFloat(plainMatch[1]), parseFloat(plainMatch[2])];
+        return null;
+      }
+
+      // Event Listeners
+      map.on('click', (e) => {
+        openForm(null, e.latlng.lat, e.latlng.lng);
+      });
+
+      searchInput.addEventListener('input', (e) => {
+        searchQuery = e.target.value;
+        searchClearBtn.classList.toggle('visible', searchQuery.length > 0);
+        render();
+      });
+
+      searchClearBtn.addEventListener('click', () => {
+        searchQuery = '';
+        searchInput.value = '';
+        searchClearBtn.classList.remove('visible');
+        render();
+      });
+
+      categoryFilterRow.addEventListener('click', (e) => {
+        const pill = e.target.closest('.cat-pill');
+        if (!pill) return;
+        filterCategory = pill.dataset.cat;
+        categoryFilterRow.querySelectorAll('.cat-pill').forEach((p) => p.classList.toggle('active', p === pill));
+        render();
+      });
+
+      toggleSettingsBtn.addEventListener('click', () => {
+        const isOpen = settingsBar.classList.toggle('open');
+        toggleSettingsBtn.classList.toggle('active', isOpen);
+      });
+
+      toggleLabelsBtn.addEventListener('click', () => {
+        showLabels = !showLabels;
+        saveSettings();
+        syncSettingsUI();
+        render();
+      });
+
+      toggleTileBtn.addEventListener('click', () => {
+        const order = ['satellite', 'osm_kr', 'street'];
+        mapStyle = order[(order.indexOf(mapStyle) + 1) % order.length];
+        saveSettings();
+        syncSettingsUI();
+      });
+
+      fitBoundsBtn.addEventListener('click', fitVisiblePins);
+      addrSearchBtn.addEventListener('click', jumpToAddress);
+      addrSearchInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') jumpToAddress();
+      });
+
+      exportJsonBtn.addEventListener('click', () => {
+        const blob = new Blob([JSON.stringify(pins, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'map-memos-backup.json';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        showToast('위치 메모 백업 파일(JSON)을 저장했습니다.');
+      });
+
+      toggleListBtn.addEventListener('click', () => {
+        const open = listDrawer.classList.toggle('open');
+        toggleListBtn.classList.toggle('active', open);
+      });
+
+      closeDrawerBtn.addEventListener('click', () => {
+        listDrawer.classList.remove('open');
+        toggleListBtn.classList.remove('active');
+      });
+
+      drawerListBody.addEventListener('click', (e) => {
+        const item = e.target.closest('.place-item');
+        if (!item) return;
+        const p = pins.find((x) => x.id === item.dataset.id);
+        if (!p) return;
+        map.flyTo([p.lat, p.lng], 16);
+        listDrawer.classList.remove('open');
+        toggleListBtn.classList.remove('active');
+        openDetail(p.id);
+      });
+
+      openNewModalBtn.addEventListener('click', () => openForm(null));
+
+      myLocationBtn.addEventListener('click', () => {
+        if (!navigator.geolocation) {
+          showToast('이 브라우저에서는 위치 기능을 지원하지 않습니다.');
+          return;
+        }
+        showToast('현재 위치를 확인하는 중...');
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            const { latitude, longitude } = pos.coords;
+            map.flyTo([latitude, longitude], 16);
+            openForm(null, latitude, longitude);
+          },
+          () => {
+            showToast('위치 권한이 없거나 가져올 수 없습니다. 지도를 직접 탭해 추가하세요.');
+          },
+          { enableHighAccuracy: true, timeout: 7000 }
+        );
+      });
+
+      googleUrlPasteInput.addEventListener('input', (e) => {
+        const parsed = parseCoordsFromInput(e.target.value);
+        if (parsed) {
+          pinLatInput.value = parsed[0].toFixed(6);
+          pinLngInput.value = parsed[1].toFixed(6);
+          showToast('좌표를 자동으로 입력했습니다.');
+        }
+      });
+
+      formCatGroup.addEventListener('click', (e) => {
+        const btn = e.target.closest('.cat-choice');
+        if (!btn) return;
+        formCategory = btn.dataset.cat;
+        syncFormCategoryUI();
+      });
+
+      saveFormBtn.addEventListener('click', () => {
+        const title = pinTitleInput.value.trim();
+        const lat = parseFloat(pinLatInput.value);
+        const lng = parseFloat(pinLngInput.value);
+        if (!title) {
+          showToast('지도에 표시할 제목을 입력해 주세요.');
+          pinTitleInput.focus();
+          return;
+        }
+        if (Number.isNaN(lat) || Number.isNaN(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+          showToast('올바른 위도·경도 좌표를 입력해 주세요.');
+          return;
+        }
+
+        if (editingPinId) {
+          const idx = pins.findIndex((p) => p.id === editingPinId);
+          if (idx !== -1) {
+            pins[idx] = {
+              ...pins[idx],
+              title,
+              category: formCategory,
+              memo: pinMemoInput.value.trim(),
+              addressNote: pinAddressInput.value.trim(),
+              lat,
+              lng,
+              updatedAt: Date.now()
+            };
+          }
+          showToast('위치 메모가 수정되었습니다.');
+        } else {
+          const newId = 'pin-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
+          pins.unshift({
+            id: newId,
+            title,
+            category: formCategory,
+            memo: pinMemoInput.value.trim(),
+            addressNote: pinAddressInput.value.trim(),
+            lat,
+            lng,
+            updatedAt: Date.now()
+          });
+          showToast('새 위치가 지도에 저장되었습니다.');
+        }
+
+        savePins();
+        render();
+        map.flyTo([lat, lng], Math.max(map.getZoom(), 16));
+        closeForm();
+      });
+
+      closeFormBtn.addEventListener('click', closeForm);
+      cancelFormBtn.addEventListener('click', closeForm);
+      formModal.addEventListener('click', (e) => {
+        if (e.target === formModal) closeForm();
+      });
+
+      closeDetailBtn.addEventListener('click', closeDetail);
+      detailModal.addEventListener('click', (e) => {
+        if (e.target === detailModal) closeDetail();
+      });
+
+      detailEditBtn.addEventListener('click', () => {
+        const id = activePinId;
+        closeDetail();
+        if (id) openForm(id);
+      });
+
+      detailDeleteBtn.addEventListener('click', () => {
+        confirmModal.classList.add('open');
+      });
+
+      confirmCancelBtn.addEventListener('click', () => {
+        confirmModal.classList.remove('open');
+      });
+
+      confirmDeleteBtn.addEventListener('click', () => {
+        if (activePinId) {
+          pins = pins.filter((p) => p.id !== activePinId);
+          savePins();
+          render();
+          confirmModal.classList.remove('open');
+          closeDetail();
+          activePinId = null;
+          showToast('위치 메모를 삭제했습니다.');
+        }
+      });
+
+      copyCoordsBtn.addEventListener('click', () => {
+        const p = pins.find((x) => x.id === activePinId);
+        if (!p) return;
+        const txt = p.lat.toFixed(6) + ', ' + p.lng.toFixed(6);
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(txt).then(
+            () => showToast('좌표가 복사되었습니다.'),
+            () => fallbackCopy(txt)
+          );
+        } else {
+          fallbackCopy(txt);
+        }
+      });
+
+      function fallbackCopy(text) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+          document.execCommand('copy');
+          showToast('좌표가 복사되었습니다.');
+        } catch (e) {
+          showToast('복사에 실패했습니다.');
+        }
+        document.body.removeChild(ta);
+      }
+
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          if (confirmModal.classList.contains('open')) confirmModal.classList.remove('open');
+          else if (formModal.classList.contains('open')) closeForm();
+          else if (detailModal.classList.contains('open')) closeDetail();
+        }
+      });
+
+      // Init: focus directly on 충남 서산시 대산읍 평신2로 182
+      loadState();
+      syncSettingsUI();
+      render();
+    })();
+  </script>
+</body>
+</html>
