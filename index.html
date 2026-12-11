@@ -383,6 +383,38 @@
       background: var(--surface-2);
     }
 
+    .float-btn.recording {
+      background: #dc2626;
+      border-color: #dc2626;
+      color: #ffffff;
+      animation: recPulse 1.5s ease-in-out infinite;
+    }
+
+    .float-btn.recording:hover {
+      background: #b91c1c;
+    }
+
+    @keyframes recPulse {
+      0%, 100% { box-shadow: 0 4px 14px rgba(220, 38, 38, 0.35); }
+      50% { box-shadow: 0 4px 22px rgba(220, 38, 38, 0.7); }
+    }
+
+    .track-info-box {
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      border-radius: 12px;
+      padding: 10px 12px;
+      display: none;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 0.84rem;
+      color: #1e3a8a;
+    }
+
+    .track-info-box.visible {
+      display: flex;
+    }
+
     /* Current Location Red Dot & Heading Cone */
     .my-loc-marker {
       background: transparent;
@@ -841,6 +873,7 @@
       <div class="settings-bar" id="settingsBar">
         <button type="button" class="setting-chip active" id="toggleLabelsBtn">제목 라벨: 항상 표시</button>
         <button type="button" class="setting-chip active" id="toggleTileBtn">지도: 위성 세부지도</button>
+        <button type="button" class="setting-chip" id="toggleAllTracksBtn">연결 동선: 선택 시 표시</button>
         <button type="button" class="setting-chip" id="fitBoundsBtn">표시된 위치 한눈에 보기</button>
         <button type="button" class="setting-chip" id="exportJsonBtn">백업 저장(JSON)</button>
         <div class="addr-jump-wrap">
@@ -855,7 +888,13 @@
       <div class="map-hint">지도를 탭하면 그 위치에 바로 메모를 추가할 수 있어요</div>
 
       <div class="map-floating-controls">
-        <button type="button" class="float-btn" id="myLocationBtn" title="내 현재 위치에 메모 추가">
+        <button type="button" class="float-btn" id="recordTrackBtn" title="GPS 이동동선 녹화 시작/중단">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
+            <circle cx="12" cy="12" r="7"></circle>
+          </svg>
+          <span id="recordTrackLabel">GPS 녹화</span>
+        </button>
+        <button type="button" class="float-btn" id="myLocationBtn" title="내 현재 위치와 방향 표시">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <polygon points="3 11 22 2 13 21 11 13 3 11"></polygon>
           </svg>
@@ -886,6 +925,15 @@
           <span style="font-size:0.8rem; color:var(--text-muted);" id="detailDate"></span>
         </div>
         <div class="detail-box" id="detailMemoBody"></div>
+        <div class="track-info-box" id="detailTrackBox">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+            <strong id="detailTrackName">연결된 이동동선</strong>
+            <span id="detailTrackStats" style="font-size:0.78rem;"></span>
+          </div>
+          <div style="display:flex; gap:6px; margin-top:2px;">
+            <button type="button" class="btn" id="focusTrackBtn" style="height:32px; font-size:0.78rem; padding:0 10px;">지도에서 동선 보기</button>
+          </div>
+        </div>
         <div class="detail-meta">
           <span id="detailAddressNote"></span>
           <span id="detailCoordsText"></span>
@@ -933,6 +981,13 @@
         </div>
 
         <div>
+          <label class="field-label" for="pinTrackSelect">연결할 이동동선 (선택)</label>
+          <select id="pinTrackSelect" class="text-input">
+            <option value="">연결 안 함</option>
+          </select>
+        </div>
+
+        <div>
           <label class="field-label" for="pinAddressInput">위치 참고 메모 (선택)</label>
           <input type="text" id="pinAddressInput" class="text-input" placeholder="예: 충남 서산시 대산읍 평신2로 182" />
         </div>
@@ -960,6 +1015,20 @@
     </div>
   </div>
 
+  <!-- Save Recorded Track Modal -->
+  <div class="modal-backdrop" id="saveTrackModal" role="dialog" aria-modal="true" aria-labelledby="saveTrackTitle">
+    <div class="confirm-card" style="max-width:400px;">
+      <h3 id="saveTrackTitle">기록된 이동동선 저장</h3>
+      <p id="saveTrackSummary" style="margin-bottom:10px;"></p>
+      <label class="field-label" for="trackNameInput">동선 이름</label>
+      <input type="text" id="trackNameInput" class="text-input" placeholder="예: A동에서 자재창고 이동 경로" style="margin-bottom:14px;" />
+      <div style="display:flex; justify-content:flex-end; gap:8px;">
+        <button type="button" class="btn" id="discardTrackBtn">버리기</button>
+        <button type="button" class="btn btn-primary" id="confirmSaveTrackBtn">동선 저장</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Confirm Delete Modal -->
   <div class="modal-backdrop" id="confirmModal" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
     <div class="confirm-card">
@@ -978,6 +1047,7 @@
     (function () {
       const STORAGE_KEY = 'map_memo_pins_v2';
       const SETTINGS_KEY = 'map_memo_settings_v2';
+      const TRACKS_KEY = 'map_memo_tracks_v1';
 
       const CAT_COLORS = {
         '자재/현장': '#2563eb',
@@ -1020,11 +1090,14 @@
       ];
 
       let pins = [];
+      let tracks = [];
       let filterCategory = '전체';
       let searchQuery = '';
       let showLabels = true;
+      let showAllTracks = false;
       let mapStyle = 'satellite'; // 'satellite' | 'street' | 'osm_kr'
       let activePinId = null;
+      let selectedTrackId = null;
       let editingPinId = null;
       let formCategory = '자재/현장';
       let myLocMarker = null;
@@ -1032,6 +1105,10 @@
       let myLocHeading = null;
       let geoWatchId = null;
       let orientationBound = false;
+      let isRecording = false;
+      let recordingPoints = [];
+      let recordWatchId = null;
+      let pendingRecordedPoints = [];
 
       // Map setup centered on 충남 서산시 대산읍 평신2로 182
       const map = L.map('map', { zoomControl: true }).setView([37.016111, 126.413333], 15);
@@ -1048,6 +1125,8 @@
         { maxZoom: 19, attribution: '&copy; OpenStreetMap Korea' }
       );
       const markerLayerGroup = L.layerGroup().addTo(map);
+      const trackLayerGroup = L.layerGroup().addTo(map);
+      const liveTrackLayer = L.polyline([], { color: '#ef4444', weight: 5, opacity: 0.9, dashArray: '8, 6' }).addTo(map);
 
       // DOM Elements
       const pinCountBadge = document.getElementById('pinCountBadge');
@@ -1058,6 +1137,7 @@
       const settingsBar = document.getElementById('settingsBar');
       const toggleLabelsBtn = document.getElementById('toggleLabelsBtn');
       const toggleTileBtn = document.getElementById('toggleTileBtn');
+      const toggleAllTracksBtn = document.getElementById('toggleAllTracksBtn');
       const fitBoundsBtn = document.getElementById('fitBoundsBtn');
       const exportJsonBtn = document.getElementById('exportJsonBtn');
       const addrSearchInput = document.getElementById('addrSearchInput');
@@ -1068,6 +1148,18 @@
       const drawerListBody = document.getElementById('drawerListBody');
       const openNewModalBtn = document.getElementById('openNewModalBtn');
       const myLocationBtn = document.getElementById('myLocationBtn');
+      const recordTrackBtn = document.getElementById('recordTrackBtn');
+      const recordTrackLabel = document.getElementById('recordTrackLabel');
+      const detailTrackBox = document.getElementById('detailTrackBox');
+      const detailTrackName = document.getElementById('detailTrackName');
+      const detailTrackStats = document.getElementById('detailTrackStats');
+      const focusTrackBtn = document.getElementById('focusTrackBtn');
+      const pinTrackSelect = document.getElementById('pinTrackSelect');
+      const saveTrackModal = document.getElementById('saveTrackModal');
+      const saveTrackSummary = document.getElementById('saveTrackSummary');
+      const trackNameInput = document.getElementById('trackNameInput');
+      const discardTrackBtn = document.getElementById('discardTrackBtn');
+      const confirmSaveTrackBtn = document.getElementById('confirmSaveTrackBtn');
 
       // Detail Modal
       const detailModal = document.getElementById('detailModal');
@@ -1127,10 +1219,21 @@
         }
 
         try {
+          const tRaw = localStorage.getItem(TRACKS_KEY);
+          if (tRaw) {
+            const parsedT = JSON.parse(tRaw);
+            tracks = Array.isArray(parsedT) ? parsedT : [];
+          }
+        } catch (e) {
+          tracks = [];
+        }
+
+        try {
           const sRaw = localStorage.getItem(SETTINGS_KEY);
           if (sRaw) {
             const s = JSON.parse(sRaw);
             if (typeof s.showLabels === 'boolean') showLabels = s.showLabels;
+            if (typeof s.showAllTracks === 'boolean') showAllTracks = s.showAllTracks;
             if (['satellite', 'street', 'osm_kr'].includes(s.mapStyle)) mapStyle = s.mapStyle;
           }
         } catch (e) {}
@@ -1144,10 +1247,41 @@
         }
       }
 
+      function saveTracks() {
+        try {
+          localStorage.setItem(TRACKS_KEY, JSON.stringify(tracks));
+        } catch (e) {
+          showToast('이동동선을 저장할 수 없습니다.');
+        }
+      }
+
       function saveSettings() {
         try {
-          localStorage.setItem(SETTINGS_KEY, JSON.stringify({ showLabels, mapStyle }));
+          localStorage.setItem(SETTINGS_KEY, JSON.stringify({ showLabels, showAllTracks, mapStyle }));
         } catch (e) {}
+      }
+
+      function haversineMeters(lat1, lng1, lat2, lng2) {
+        const R = 6371000;
+        const toRad = (deg) => deg * Math.PI / 180;
+        const dLat = toRad(lat2 - lat1);
+        const dLng = toRad(lng2 - lng1);
+        const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+        return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      }
+
+      function calcTrackDistance(pts) {
+        if (!Array.isArray(pts) || pts.length < 2) return 0;
+        let total = 0;
+        for (let i = 1; i < pts.length; i++) {
+          total += haversineMeters(pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1]);
+        }
+        return total;
+      }
+
+      function formatDistance(meters) {
+        if (meters >= 1000) return (meters / 1000).toFixed(2) + 'km';
+        return Math.round(meters) + 'm';
       }
 
       function escapeHtml(str) {
@@ -1187,6 +1321,8 @@
       function syncSettingsUI() {
         toggleLabelsBtn.textContent = showLabels ? '제목 라벨: 항상 표시' : '제목 라벨: 숨김';
         toggleLabelsBtn.classList.toggle('active', showLabels);
+        toggleAllTracksBtn.textContent = showAllTracks ? '연결 동선: 모두 표시' : '연결 동선: 선택 시 표시';
+        toggleAllTracksBtn.classList.toggle('active', showAllTracks);
 
         const styleLabels = {
           satellite: '지도: 위성 세부지도',
@@ -1241,7 +1377,53 @@
           }
         });
 
+        renderTracksOnMap(visible);
         renderDrawerList(visible);
+      }
+
+      function renderTracksOnMap(visiblePins) {
+        trackLayerGroup.clearLayers();
+        const visibleTrackIds = new Set();
+        if (showAllTracks) {
+          visiblePins.forEach((p) => {
+            if (p.trackId) visibleTrackIds.add(p.trackId);
+          });
+        }
+        if (selectedTrackId) {
+          visibleTrackIds.add(selectedTrackId);
+        }
+
+        visibleTrackIds.forEach((tId) => {
+          const tr = tracks.find((item) => item.id === tId);
+          if (!tr || !Array.isArray(tr.points) || tr.points.length === 0) return;
+          const isSelected = tId === selectedTrackId;
+          const color = isSelected ? '#ef4444' : '#3b82f6';
+          if (tr.points.length >= 2) {
+            L.polyline(tr.points, {
+              color,
+              weight: isSelected ? 5 : 3.5,
+              opacity: isSelected ? 0.95 : 0.7
+            }).addTo(trackLayerGroup);
+          }
+          const startPt = tr.points[0];
+          const endPt = tr.points[tr.points.length - 1];
+          L.circleMarker(startPt, {
+            radius: 5,
+            color: '#ffffff',
+            weight: 2,
+            fillColor: '#16a34a',
+            fillOpacity: 1
+          }).bindTooltip('출발: ' + escapeHtml(tr.name)).addTo(trackLayerGroup);
+          if (tr.points.length >= 2) {
+            L.circleMarker(endPt, {
+              radius: 5,
+              color: '#ffffff',
+              weight: 2,
+              fillColor: '#dc2626',
+              fillOpacity: 1
+            }).bindTooltip('도착: ' + escapeHtml(tr.name)).addTo(trackLayerGroup);
+          }
+        });
       }
 
       function renderDrawerList(visible) {
@@ -1316,12 +1498,25 @@
         const p = pins.find((item) => item.id === pinId);
         if (!p) return;
         activePinId = pinId;
+        selectedTrackId = p.trackId || null;
+        renderTracksOnMap(getFilteredPins());
+
         detailTitle.textContent = p.title;
         detailCatBadge.textContent = p.category;
         detailCatBadge.style.background = CAT_COLORS[p.category] || '#2563eb';
         const d = new Date(p.updatedAt || Date.now());
         detailDate.textContent = d.getFullYear() + '.' + (d.getMonth() + 1) + '.' + d.getDate() + ' 저장';
         detailMemoBody.textContent = p.memo && p.memo.trim() ? p.memo : '작성된 상세 메모가 없습니다.';
+
+        const linkedTrack = p.trackId ? tracks.find((t) => t.id === p.trackId) : null;
+        if (linkedTrack) {
+          detailTrackBox.classList.add('visible');
+          detailTrackName.textContent = '동선: ' + linkedTrack.name;
+          detailTrackStats.textContent = formatDistance(linkedTrack.distance || 0) + ' · ' + (linkedTrack.points ? linkedTrack.points.length : 0) + '지점';
+        } else {
+          detailTrackBox.classList.remove('visible');
+        }
+
         detailAddressNote.textContent = p.addressNote ? '참고 위치: ' + p.addressNote : '';
         detailCoordsText.textContent = '좌표: ' + Number(p.lat).toFixed(6) + ', ' + Number(p.lng).toFixed(6);
         openGoogleMapsLink.href = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(p.lat + ',' + p.lng);
@@ -1338,6 +1533,16 @@
         });
       }
 
+      function populateTrackSelect(selectedId) {
+        const opts = ['<option value="">연결 안 함</option>'];
+        tracks.forEach((t) => {
+          const label = escapeHtml(t.name) + ' (' + formatDistance(t.distance || 0) + ', ' + (t.points ? t.points.length : 0) + '점)';
+          opts.push('<option value="' + escapeHtml(t.id) + '">' + label + '</option>');
+        });
+        pinTrackSelect.innerHTML = opts.join('');
+        pinTrackSelect.value = selectedId || '';
+      }
+
       function openForm(pinId, presetLat, presetLng) {
         editingPinId = pinId || null;
         googleUrlPasteInput.value = '';
@@ -1351,6 +1556,7 @@
           pinAddressInput.value = p.addressNote || '';
           pinLatInput.value = Number(p.lat).toFixed(6);
           pinLngInput.value = Number(p.lng).toFixed(6);
+          populateTrackSelect(p.trackId || '');
         } else {
           formModalTitle.textContent = '새 위치 메모 추가';
           pinTitleInput.value = '';
@@ -1360,6 +1566,7 @@
           const center = map.getCenter();
           pinLatInput.value = (typeof presetLat === 'number' ? presetLat : center.lat).toFixed(6);
           pinLngInput.value = (typeof presetLng === 'number' ? presetLng : center.lng).toFixed(6);
+          populateTrackSelect(tracks.length > 0 ? '' : '');
         }
         syncFormCategoryUI();
         formModal.classList.add('open');
@@ -1426,6 +1633,28 @@
         mapStyle = order[(order.indexOf(mapStyle) + 1) % order.length];
         saveSettings();
         syncSettingsUI();
+      });
+
+      toggleAllTracksBtn.addEventListener('click', () => {
+        showAllTracks = !showAllTracks;
+        saveSettings();
+        syncSettingsUI();
+        renderTracksOnMap(getFilteredPins());
+      });
+
+      focusTrackBtn.addEventListener('click', () => {
+        const p = pins.find((x) => x.id === activePinId);
+        if (!p || !p.trackId) return;
+        const tr = tracks.find((t) => t.id === p.trackId);
+        if (!tr || !tr.points || tr.points.length === 0) return;
+        selectedTrackId = tr.id;
+        renderTracksOnMap(getFilteredPins());
+        closeDetail();
+        if (tr.points.length === 1) {
+          map.flyTo(tr.points[0], 17);
+        } else {
+          map.fitBounds(L.latLngBounds(tr.points), { padding: [70, 60] });
+        }
       });
 
       fitBoundsBtn.addEventListener('click', fitVisiblePins);
@@ -1623,6 +1852,7 @@
               category: formCategory,
               memo: pinMemoInput.value.trim(),
               addressNote: pinAddressInput.value.trim(),
+              trackId: pinTrackSelect.value || '',
               lat,
               lng,
               updatedAt: Date.now()
@@ -1637,6 +1867,7 @@
             category: formCategory,
             memo: pinMemoInput.value.trim(),
             addressNote: pinAddressInput.value.trim(),
+            trackId: pinTrackSelect.value || '',
             lat,
             lng,
             updatedAt: Date.now()
@@ -1716,6 +1947,120 @@
         }
         document.body.removeChild(ta);
       }
+
+      function updateRecordUI() {
+        recordTrackBtn.classList.toggle('recording', isRecording);
+        if (isRecording) {
+          const dist = calcTrackDistance(recordingPoints);
+          recordTrackLabel.textContent = '녹화 중단 (' + recordingPoints.length + '점 · ' + formatDistance(dist) + ')';
+        } else {
+          recordTrackLabel.textContent = 'GPS 녹화';
+        }
+      }
+
+      function appendTrackPoint(lat, lng) {
+        if (recordingPoints.length > 0) {
+          const last = recordingPoints[recordingPoints.length - 1];
+          const moved = haversineMeters(last[0], last[1], lat, lng);
+          if (moved < 3 && recordingPoints.length > 1) return;
+        }
+        recordingPoints.push([lat, lng]);
+        liveTrackLayer.setLatLngs(recordingPoints);
+        myLocCoords = { lat, lng };
+        renderMyLocationMarker();
+        updateRecordUI();
+      }
+
+      function startRecording() {
+        if (!navigator.geolocation) {
+          showToast('이 브라우저에서는 GPS 기능을 지원하지 않습니다.');
+          return;
+        }
+        isRecording = true;
+        recordingPoints = [];
+        liveTrackLayer.setLatLngs([]);
+        updateRecordUI();
+        showToast('GPS 이동동선 녹화를 시작합니다.');
+
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            if (!isRecording) return;
+            appendTrackPoint(pos.coords.latitude, pos.coords.longitude);
+            map.flyTo([pos.coords.latitude, pos.coords.longitude], 17);
+          },
+          () => {
+            showToast('현재 GPS 위치를 가져오지 못했습니다. 위치 권한을 확인하세요.');
+            stopRecording(true);
+          },
+          { enableHighAccuracy: true, timeout: 8000 }
+        );
+
+        recordWatchId = navigator.geolocation.watchPosition(
+          (pos) => {
+            if (!isRecording) return;
+            appendTrackPoint(pos.coords.latitude, pos.coords.longitude);
+          },
+          () => {},
+          { enableHighAccuracy: true, maximumAge: 2000 }
+        );
+      }
+
+      function stopRecording(cancelled) {
+        isRecording = false;
+        if (recordWatchId !== null && navigator.geolocation.clearWatch) {
+          navigator.geolocation.clearWatch(recordWatchId);
+          recordWatchId = null;
+        }
+        updateRecordUI();
+
+        if (cancelled || recordingPoints.length === 0) {
+          liveTrackLayer.setLatLngs([]);
+          recordingPoints = [];
+          return;
+        }
+
+        pendingRecordedPoints = recordingPoints.slice();
+        const dist = calcTrackDistance(pendingRecordedPoints);
+        const now = new Date();
+        const defaultName = '동선 ' + (now.getMonth() + 1) + '/' + now.getDate() + ' ' +
+          String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+        saveTrackSummary.textContent = '총 ' + pendingRecordedPoints.length + '개 지점 · 이동 거리 ' + formatDistance(dist);
+        trackNameInput.value = defaultName;
+        saveTrackModal.classList.add('open');
+        setTimeout(() => trackNameInput.focus(), 60);
+      }
+
+      recordTrackBtn.addEventListener('click', () => {
+        if (isRecording) stopRecording(false);
+        else startRecording();
+      });
+
+      discardTrackBtn.addEventListener('click', () => {
+        pendingRecordedPoints = [];
+        liveTrackLayer.setLatLngs([]);
+        saveTrackModal.classList.remove('open');
+        showToast('녹화된 이동동선을 저장하지 않았습니다.');
+      });
+
+      confirmSaveTrackBtn.addEventListener('click', () => {
+        const name = trackNameInput.value.trim() || '저장된 동선';
+        const dist = calcTrackDistance(pendingRecordedPoints);
+        const newTrack = {
+          id: 'track-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+          name,
+          points: pendingRecordedPoints.slice(),
+          distance: dist,
+          createdAt: Date.now()
+        };
+        tracks.unshift(newTrack);
+        saveTracks();
+        selectedTrackId = newTrack.id;
+        pendingRecordedPoints = [];
+        liveTrackLayer.setLatLngs([]);
+        saveTrackModal.classList.remove('open');
+        renderTracksOnMap(getFilteredPins());
+        showToast('이동동선 "' + name + '"이 저장되었습니다. 위치 추가에서 연결할 수 있어요.');
+      });
 
       document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
