@@ -1428,6 +1428,175 @@
         } catch (e) {}
       }
 
+      // IndexedDB for pin photos (keeps localStorage tiny)
+      const PHOTO_DB_NAME = 'map_memo_photos_db';
+      const PHOTO_STORE_NAME = 'photos';
+      const photoCache = {};
+      let photoDbPromise = null;
+
+      function openPhotoDb() {
+        if (photoDbPromise) return photoDbPromise;
+        photoDbPromise = new Promise((resolve, reject) => {
+          if (!window.indexedDB) {
+            reject(new Error('IndexedDB not supported'));
+            return;
+          }
+          const req = indexedDB.open(PHOTO_DB_NAME, 1);
+          req.onupgradeneeded = (e) => {
+            const db = e.target.result;
+            if (!db.objectStoreNames.contains(PHOTO_STORE_NAME)) {
+              db.createObjectStore(PHOTO_STORE_NAME, { keyPath: 'id' });
+            }
+          };
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error);
+        });
+        return photoDbPromise;
+      }
+
+      async function idbGetPhoto(pinId) {
+        if (!pinId) return '';
+        if (Object.prototype.hasOwnProperty.call(photoCache, pinId)) {
+          return photoCache[pinId];
+        }
+        try {
+          const db = await openPhotoDb();
+          return await new Promise((resolve) => {
+            const tx = db.transaction(PHOTO_STORE_NAME, 'readonly');
+            const req = tx.objectStore(PHOTO_STORE_NAME).get(pinId);
+            req.onsuccess = () => {
+              const val = req.result && req.result.dataUrl ? req.result.dataUrl : '';
+              photoCache[pinId] = val;
+              resolve(val);
+            };
+            req.onerror = () => resolve('');
+          });
+        } catch (e) {
+          return '';
+        }
+      }
+
+      async function idbPutPhoto(pinId, dataUrl) {
+        if (!pinId) return;
+        photoCache[pinId] = dataUrl || '';
+        try {
+          const db = await openPhotoDb();
+          await new Promise((resolve) => {
+            const tx = db.transaction(PHOTO_STORE_NAME, 'readwrite');
+            if (dataUrl) {
+              tx.objectStore(PHOTO_STORE_NAME).put({ id: pinId, dataUrl });
+            } else {
+              tx.objectStore(PHOTO_STORE_NAME).delete(pinId);
+            }
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => resolve();
+          });
+        } catch (e) {}
+      }
+
+      async function idbDeletePhoto(pinId) {
+        if (!pinId) return;
+        delete photoCache[pinId];
+        try {
+          const db = await openPhotoDb();
+          await new Promise((resolve) => {
+            const tx = db.transaction(PHOTO_STORE_NAME, 'readwrite');
+            tx.objectStore(PHOTO_STORE_NAME).delete(pinId);
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => resolve();
+          });
+        } catch (e) {}
+      }
+
+      async function idbGetAllPhotos() {
+        try {
+          const db = await openPhotoDb();
+          return await new Promise((resolve) => {
+            const tx = db.transaction(PHOTO_STORE_NAME, 'readonly');
+            const req = tx.objectStore(PHOTO_STORE_NAME).getAll();
+            req.onsuccess = () => {
+              const mapOut = {};
+              (req.result || []).forEach((row) => {
+                if (row && row.id && row.dataUrl) {
+                  mapOut[row.id] = row.dataUrl;
+                  photoCache[row.id] = row.dataUrl;
+                }
+              });
+              resolve(mapOut);
+            };
+            req.onerror = () => resolve({ ...photoCache });
+          });
+        } catch (e) {
+          return { ...photoCache };
+        }
+      }
+
+      async function idbClearAllPhotos() {
+        Object.keys(photoCache).forEach((k) => delete photoCache[k]);
+        try {
+          const db = await openPhotoDb();
+          await new Promise((resolve) => {
+            const tx = db.transaction(PHOTO_STORE_NAME, 'readwrite');
+            tx.objectStore(PHOTO_STORE_NAME).clear();
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => resolve();
+          });
+        } catch (e) {}
+      }
+
+      async function migrateInlinePhotosToIdb() {
+        let migrated = false;
+        for (let i = 0; i < pins.length; i++) {
+          const p = pins[i];
+          if (p && p.photoDataUrl) {
+            await idbPutPhoto(p.id, p.photoDataUrl);
+            p.hasPhoto = true;
+            delete p.photoDataUrl;
+            migrated = true;
+          }
+        }
+        if (migrated) savePins();
+      }
+
+      function roundCoord5(n) {
+        return Number(Number(n).toFixed(5));
+      }
+
+      function pointToSegmentDistMeters(pt, a, b) {
+        const avgLatRad = ((a[0] + b[0]) / 2) * Math.PI / 180;
+        const mPerLat = 111132.92;
+        const mPerLng = 111412.84 * Math.cos(avgLatRad);
+        const px = (pt[1] - a[1]) * mPerLng;
+        const py = (pt[0] - a[0]) * mPerLat;
+        const bx = (b[1] - a[1]) * mPerLng;
+        const by = (b[0] - a[0]) * mPerLat;
+        const lenSq = bx * bx + by * by;
+        if (lenSq === 0) return Math.hypot(px, py);
+        const t = Math.max(0, Math.min(1, (px * bx + py * by) / lenSq));
+        return Math.hypot(px - t * bx, py - t * by);
+      }
+
+      function simplifyTrackPoints(pts, toleranceMeters) {
+        if (!Array.isArray(pts) || pts.length <= 2) return pts ? pts.slice() : [];
+        let maxDist = 0;
+        let maxIdx = 0;
+        const first = pts[0];
+        const last = pts[pts.length - 1];
+        for (let i = 1; i < pts.length - 1; i++) {
+          const d = pointToSegmentDistMeters(pts[i], first, last);
+          if (d > maxDist) {
+            maxDist = d;
+            maxIdx = i;
+          }
+        }
+        if (maxDist > toleranceMeters) {
+          const left = simplifyTrackPoints(pts.slice(0, maxIdx + 1), toleranceMeters);
+          const right = simplifyTrackPoints(pts.slice(maxIdx), toleranceMeters);
+          return left.slice(0, -1).concat(right);
+        }
+        return [first, last];
+      }
+
       function haversineMeters(lat1, lng1, lat2, lng2) {
         const R = 6371000;
         const toRad = (deg) => deg * Math.PI / 180;
@@ -1685,12 +1854,16 @@
         detailMemoBody.textContent = p.memo && p.memo.trim() ? p.memo : '작성된 상세 메모가 없습니다.';
         const detailPhotoWrap = document.getElementById('detailPhotoWrap');
         const detailPhotoImg = document.getElementById('detailPhotoImg');
-        if (p.photoDataUrl) {
-          detailPhotoImg.src = p.photoDataUrl;
-          detailPhotoWrap.classList.add('visible');
-        } else {
-          detailPhotoImg.removeAttribute('src');
-          detailPhotoWrap.classList.remove('visible');
+        detailPhotoImg.removeAttribute('src');
+        detailPhotoWrap.classList.remove('visible');
+        if (p.hasPhoto || p.photoDataUrl) {
+          const targetPinId = p.id;
+          Promise.resolve(p.photoDataUrl || idbGetPhoto(targetPinId)).then((url) => {
+            if (activePinId === targetPinId && url) {
+              detailPhotoImg.src = url;
+              detailPhotoWrap.classList.add('visible');
+            }
+          });
         }
 
         const linkedTrack = p.trackId ? tracks.find((t) => t.id === p.trackId) : null;
@@ -1743,6 +1916,15 @@
           pinLngInput.value = Number(p.lng).toFixed(6);
           populateTrackSelect(p.trackId || '');
           pendingPinPhoto = p.photoDataUrl || '';
+          if (!pendingPinPhoto && p.hasPhoto) {
+            const editId = p.id;
+            idbGetPhoto(editId).then((url) => {
+              if (editingPinId === editId && url) {
+                pendingPinPhoto = url;
+                syncPinPhotoPreview();
+              }
+            });
+          }
         } else {
           formModalTitle.textContent = '새 위치 메모 추가';
           pinTitleInput.value = '';
@@ -1851,14 +2033,16 @@
         if (e.key === 'Enter') jumpToAddress();
       });
 
-      exportJsonBtn.addEventListener('click', () => {
+      exportJsonBtn.addEventListener('click', async () => {
+        const photos = await idbGetAllPhotos();
         const payload = {
-          version: 2,
+          version: 4,
           exportedAt: new Date().toISOString(),
           pins,
-          tracks
+          tracks,
+          photos
         };
-        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+        const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
@@ -1867,7 +2051,8 @@
         a.click();
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
-        showToast('위치 메모와 이동동선 백업(JSON)을 저장했습니다.');
+        const photoCount = Object.keys(photos).length;
+        showToast('위치·동선' + (photoCount ? '·사진 ' + photoCount + '장' : '') + ' 백업(JSON)을 저장했습니다.');
       });
 
       importJsonBtn.addEventListener('click', () => {
@@ -1884,17 +2069,22 @@
             const parsed = JSON.parse(String(reader.result || ''));
             let importedPins = [];
             let importedTracks = [];
+            let importedPhotos = {};
             if (Array.isArray(parsed)) {
               importedPins = parsed;
             } else if (parsed && Array.isArray(parsed.pins)) {
               importedPins = parsed.pins;
               importedTracks = Array.isArray(parsed.tracks) ? parsed.tracks : [];
+              importedPhotos = parsed.photos && typeof parsed.photos === 'object' ? parsed.photos : {};
             } else {
               throw new Error('Invalid format');
             }
-            pendingImportData = { pins: importedPins, tracks: importedTracks };
+            const inlinePhotos = importedPins.filter((p) => p && p.photoDataUrl).length;
+            const totalPhotos = Math.max(Object.keys(importedPhotos).length, inlinePhotos);
+            pendingImportData = { pins: importedPins, tracks: importedTracks, photos: importedPhotos };
             importSummaryText.textContent =
-              '위치 메모 ' + importedPins.length + '곳, 이동동선 ' + importedTracks.length + '개가 들어있습니다. 어떻게 불러올까요?';
+              '위치 메모 ' + importedPins.length + '곳, 이동동선 ' + importedTracks.length + '개' +
+              (totalPhotos ? ', 사진 ' + totalPhotos + '장' : '') + '이 들어있습니다. 어떻게 불러올까요?';
             importModal.classList.add('open');
           } catch (err) {
             showToast('올바른 지도 메모 백업(JSON) 파일이 아닙니다.');
@@ -1908,18 +2098,26 @@
         importModal.classList.remove('open');
       });
 
-      importMergeBtn.addEventListener('click', () => {
+      importMergeBtn.addEventListener('click', async () => {
         if (!pendingImportData) return;
         const existingPinIds = new Set(pins.map((p) => p.id));
         const existingTrackIds = new Set(tracks.map((t) => t.id));
+        const photosMap = pendingImportData.photos || {};
         let addedPins = 0;
         let addedTracks = 0;
-        pendingImportData.pins.forEach((p) => {
-          if (p && typeof p.lat === 'number' && typeof p.lng === 'number' && !existingPinIds.has(p.id)) {
+        for (const rawPin of pendingImportData.pins) {
+          if (rawPin && typeof rawPin.lat === 'number' && typeof rawPin.lng === 'number' && !existingPinIds.has(rawPin.id)) {
+            const p = { ...rawPin };
+            const photoUrl = p.photoDataUrl || photosMap[p.id] || '';
+            delete p.photoDataUrl;
+            if (photoUrl) {
+              p.hasPhoto = true;
+              await idbPutPhoto(p.id, photoUrl);
+            }
             pins.push(p);
             addedPins++;
           }
-        });
+        }
         pendingImportData.tracks.forEach((t) => {
           if (t && Array.isArray(t.points) && !existingTrackIds.has(t.id)) {
             tracks.push(t);
@@ -1935,9 +2133,24 @@
         showToast('위치 ' + addedPins + '곳, 동선 ' + addedTracks + '개를 합쳤습니다.');
       });
 
-      importReplaceBtn.addEventListener('click', () => {
+      importReplaceBtn.addEventListener('click', async () => {
         if (!pendingImportData) return;
-        pins = pendingImportData.pins.filter((p) => p && typeof p.lat === 'number' && typeof p.lng === 'number');
+        const photosMap = pendingImportData.photos || {};
+        await idbClearAllPhotos();
+        const nextPins = [];
+        for (const rawPin of pendingImportData.pins) {
+          if (rawPin && typeof rawPin.lat === 'number' && typeof rawPin.lng === 'number') {
+            const p = { ...rawPin };
+            const photoUrl = p.photoDataUrl || photosMap[p.id] || '';
+            delete p.photoDataUrl;
+            if (photoUrl) {
+              p.hasPhoto = true;
+              await idbPutPhoto(p.id, photoUrl);
+            }
+            nextPins.push(p);
+          }
+        }
+        pins = nextPins;
         tracks = pendingImportData.tracks.filter((t) => t && Array.isArray(t.points));
         selectedTrackId = null;
         savePins();
@@ -2119,18 +2332,22 @@
         if (editingPinId) {
           const idx = pins.findIndex((p) => p.id === editingPinId);
           if (idx !== -1) {
-            pins[idx] = {
+            const pinObj = {
               ...pins[idx],
               title,
               category: formCategory,
               memo: pinMemoInput.value.trim(),
               addressNote: pinAddressInput.value.trim(),
               trackId: pinTrackSelect.value || '',
-              photoDataUrl: pendingPinPhoto || '',
+              hasPhoto: !!pendingPinPhoto,
               lat,
               lng,
               updatedAt: Date.now()
             };
+            delete pinObj.photoDataUrl;
+            pins[idx] = pinObj;
+            if (pendingPinPhoto) idbPutPhoto(editingPinId, pendingPinPhoto);
+            else idbDeletePhoto(editingPinId);
           }
           showToast('위치 메모가 수정되었습니다.');
         } else {
@@ -2142,11 +2359,12 @@
             memo: pinMemoInput.value.trim(),
             addressNote: pinAddressInput.value.trim(),
             trackId: pinTrackSelect.value || '',
-            photoDataUrl: pendingPinPhoto || '',
+            hasPhoto: !!pendingPinPhoto,
             lat,
             lng,
             updatedAt: Date.now()
           });
+          if (pendingPinPhoto) idbPutPhoto(newId, pendingPinPhoto);
           showToast('새 위치가 지도에 저장되었습니다.');
         }
 
@@ -2183,6 +2401,7 @@
 
       confirmDeleteBtn.addEventListener('click', () => {
         if (activePinId) {
+          idbDeletePhoto(activePinId);
           pins = pins.filter((p) => p.id !== activePinId);
           savePins();
           render();
@@ -2239,7 +2458,7 @@
           const moved = haversineMeters(last[0], last[1], lat, lng);
           if (moved < 3 && recordingPoints.length > 1) return;
         }
-        recordingPoints.push([lat, lng]);
+        recordingPoints.push([roundCoord5(lat), roundCoord5(lng)]);
         liveTrackLayer.setLatLngs(recordingPoints);
         myLocCoords = { lat, lng };
         renderMyLocationMarker();
@@ -2320,10 +2539,14 @@
       confirmSaveTrackBtn.addEventListener('click', () => {
         const name = trackNameInput.value.trim() || '저장된 동선';
         const dist = calcTrackDistance(pendingRecordedPoints);
+        const simplifiedPts = simplifyTrackPoints(pendingRecordedPoints, 2.5).map((pt) => [
+          roundCoord5(pt[0]),
+          roundCoord5(pt[1])
+        ]);
         const newTrack = {
           id: 'track-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
           name,
-          points: pendingRecordedPoints.slice(),
+          points: simplifiedPts,
           distance: dist,
           createdAt: Date.now()
         };
@@ -2362,7 +2585,7 @@
         reader.onload = () => {
           const img = new Image();
           img.onload = () => {
-            const maxDim = 900;
+            const maxDim = 640;
             let w = img.width;
             let h = img.height;
             if (w > maxDim || h > maxDim) {
@@ -2373,7 +2596,7 @@
             canvas.width = w;
             canvas.height = h;
             canvas.getContext('2d').drawImage(img, 0, 0, w, h);
-            callback(canvas.toDataURL('image/jpeg', 0.75));
+            callback(canvas.toDataURL('image/jpeg', 0.58));
           };
           img.src = reader.result;
         };
@@ -2492,6 +2715,7 @@
 
       // Init: focus on saved startView or default 충남 서산시 대산읍 평신2로 182
       loadState();
+      migrateInlinePhotosToIdb();
       if (startView) {
         map.setView([startView.lat, startView.lng], startView.zoom);
       }
