@@ -159,11 +159,15 @@
       background: var(--primary-hover);
     }
 
-    .top-actions .icon-btn,
+    .top-actions .icon-btn {
+      width: 36px;
+      min-width: 36px;
+      padding: 0;
+      justify-content: center;
+      flex-shrink: 0;
+    }
     .top-actions .btn-add {
-      width: 68px;
-      min-width: 68px;
-      padding: 0 6px;
+      padding: 0 12px;
       justify-content: center;
       flex-shrink: 0;
     }
@@ -903,21 +907,19 @@
         </div>
 
         <div class="top-actions">
-          <button type="button" class="icon-btn" id="toggleSettingsBtn" title="표시 필터 및 지도 설정">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <button type="button" class="icon-btn" id="toggleSettingsBtn" title="설정" aria-label="설정">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line>
               <line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line>
               <line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line>
               <line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line><line x1="17" y1="16" x2="23" y2="16"></line>
             </svg>
-            설정
           </button>
-          <button type="button" class="icon-btn" id="toggleListBtn" title="저장된 위치 목록">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <button type="button" class="icon-btn" id="toggleListBtn" title="목록" aria-label="목록">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line>
               <line x1="3" y1="6" x2="3.01" y2="6"></line><line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line>
             </svg>
-            목록
           </button>
           <button type="button" class="btn-add" id="openNewModalBtn">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
@@ -933,7 +935,7 @@
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line>
           </svg>
-          <input type="search" id="searchInput" class="search-input" placeholder="저장한 제목, 메모, 위치 검색..." autocomplete="off" />
+          <input type="search" id="searchInput" class="search-input" placeholder="제목, 메모, 위치 검색 (쉼표로 복수 검색)..." autocomplete="off" />
           <button type="button" id="searchClearBtn" class="search-clear" aria-label="검색 지우기">✕</button>
         </div>
 
@@ -954,8 +956,9 @@
         <button type="button" class="setting-chip" id="saveStartViewBtn">현재 화면 → 시작 위치 저장</button>
         <button type="button" class="setting-chip" id="resetStartViewBtn">시작 위치 초기화</button>
         <button type="button" class="setting-chip" id="manageTracksBtn">저장된 동선 관리</button>
-        <button type="button" class="setting-chip" id="exportJsonBtn">백업 저장(JSON)</button>
+        <button type="button" class="setting-chip" id="exportJsonBtn">백업 저장(data.json)</button>
         <button type="button" class="setting-chip" id="importJsonBtn">백업 불러오기(JSON)</button>
+        <button type="button" class="setting-chip" id="loadDataJsonBtn">기본값불러오기</button>
         <input type="file" id="importFileInput" accept=".json,application/json" style="display:none;" />
         <div class="addr-jump-wrap">
           <input type="text" id="addrSearchInput" class="addr-jump-input" placeholder="주소로 지도 이동 (예: 서산시 대산읍 평신2로 182)" />
@@ -1353,9 +1356,11 @@
       }
 
       function loadState() {
+        let wasStorageEmpty = false;
         try {
           const raw = localStorage.getItem(STORAGE_KEY);
           if (raw === null) {
+            wasStorageEmpty = true;
             pins = DEFAULT_PINS.slice();
             savePins();
           } else {
@@ -1404,6 +1409,7 @@
           if (changed) savePins();
           saveSettings();
         }
+        return wasStorageEmpty;
       }
 
       function savePins() {
@@ -1643,12 +1649,15 @@
       }
 
       function getFilteredPins() {
-        const q = searchQuery.trim().toLowerCase();
+        const terms = searchQuery
+          .split(',')
+          .map((t) => t.trim().toLowerCase())
+          .filter(Boolean);
         return pins.filter((p) => {
           if (filterCategory !== '전체' && p.category !== filterCategory) return false;
-          if (q) {
+          if (terms.length > 0) {
             const hay = [p.title, p.memo, p.addressNote, p.category].join(' ').toLowerCase();
-            return hay.includes(q);
+            return terms.some((term) => hay.includes(term));
           }
           return true;
         });
@@ -2046,13 +2055,13 @@
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = 'map-memos-backup.json';
+        a.download = 'data.json';
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
         const photoCount = Object.keys(photos).length;
-        showToast('위치·동선' + (photoCount ? '·사진 ' + photoCount + '장' : '') + ' 백업(JSON)을 저장했습니다.');
+        showToast('data.json 저장 완료' + (photoCount ? ' (사진 ' + photoCount + '장 포함)' : '') + '. GitHub에 올리면 자동 복구됩니다.');
       });
 
       importJsonBtn.addEventListener('click', () => {
@@ -2713,14 +2722,81 @@
         }
       });
 
+      async function fetchExternalDataJson() {
+        const candidates = ['./data.json?t=' + Date.now(), './Data.json?t=' + Date.now()];
+        for (const url of candidates) {
+          try {
+            const res = await fetch(url, { cache: 'no-store' });
+            if (!res.ok) continue;
+            const parsed = await res.json();
+            if (Array.isArray(parsed)) {
+              return { pins: parsed, tracks: [], photos: {} };
+            }
+            if (parsed && Array.isArray(parsed.pins)) {
+              return {
+                pins: parsed.pins,
+                tracks: Array.isArray(parsed.tracks) ? parsed.tracks : [],
+                photos: parsed.photos && typeof parsed.photos === 'object' ? parsed.photos : {}
+              };
+            }
+          } catch (e) {}
+        }
+        return null;
+      }
+
+      async function autoRestoreFromDataJson() {
+        const data = await fetchExternalDataJson();
+        if (!data || data.pins.length === 0) return;
+        const photosMap = data.photos || {};
+        const nextPins = [];
+        for (const rawPin of data.pins) {
+          if (rawPin && typeof rawPin.lat === 'number' && typeof rawPin.lng === 'number') {
+            const p = { ...rawPin };
+            const photoUrl = p.photoDataUrl || photosMap[p.id] || '';
+            delete p.photoDataUrl;
+            if (photoUrl) {
+              p.hasPhoto = true;
+              await idbPutPhoto(p.id, photoUrl);
+            }
+            nextPins.push(p);
+          }
+        }
+        pins = nextPins;
+        tracks = data.tracks.filter((t) => t && Array.isArray(t.points));
+        savePins();
+        saveTracks();
+        render();
+        if (!startView) fitVisiblePins();
+        showToast('GitHub data.json에서 위치 ' + pins.length + '곳을 자동 복구했습니다.');
+      }
+
+      document.getElementById('loadDataJsonBtn').addEventListener('click', async () => {
+        showToast('data.json을 불러오는 중...');
+        const data = await fetchExternalDataJson();
+        if (!data) {
+          showToast('같은 폴더에 data.json 파일이 없거나 읽을 수 없습니다.');
+          return;
+        }
+        const inlinePhotos = data.pins.filter((p) => p && p.photoDataUrl).length;
+        const totalPhotos = Math.max(Object.keys(data.photos).length, inlinePhotos);
+        pendingImportData = data;
+        importSummaryText.textContent =
+          'GitHub data.json에 위치 ' + data.pins.length + '곳, 동선 ' + data.tracks.length + '개' +
+          (totalPhotos ? ', 사진 ' + totalPhotos + '장' : '') + '이 있습니다. 어떻게 적용할까요?';
+        importModal.classList.add('open');
+      });
+
       // Init: focus on saved startView or default 충남 서산시 대산읍 평신2로 182
-      loadState();
+      const wasStorageEmpty = loadState();
       migrateInlinePhotosToIdb();
       if (startView) {
         map.setView([startView.lat, startView.lng], startView.zoom);
       }
       syncSettingsUI();
       render();
+      if (wasStorageEmpty) {
+        autoRestoreFromDataJson();
+      }
     })();
   </script>
 </body>
