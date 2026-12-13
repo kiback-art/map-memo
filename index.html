@@ -794,6 +794,13 @@
       line-height: 1.55;
     }
 
+    .memo-tel-link {
+      color: var(--primary);
+      font-weight: 700;
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }
+
     .detail-meta {
       display: flex;
       flex-direction: column;
@@ -1626,6 +1633,15 @@
         return Math.round(meters) + 'm';
       }
 
+      function linkifyMemoPhones(text) {
+        const escaped = escapeHtml(text);
+        const phoneRe = /(^|[^0-9-])((?:01[016789]|02|0[3-9]\d|070|080|050\d)[-\s.]?\d{3,4}[-\s.]?\d{4}|1[568]\d{2}[-\s.]?\d{4})(?![0-9-])/g;
+        return escaped.replace(phoneRe, (_, prefix, num) => {
+          const digits = num.replace(/\D/g, '');
+          return prefix + '<a href="tel:' + digits + '" class="memo-tel-link">' + num + '</a>';
+        });
+      }
+
       function escapeHtml(str) {
         return String(str)
           .replace(/&/g, '&amp;')
@@ -1860,7 +1876,8 @@
         detailCatBadge.style.background = CAT_COLORS[p.category] || '#2563eb';
         const d = new Date(p.updatedAt || Date.now());
         detailDate.textContent = d.getFullYear() + '.' + (d.getMonth() + 1) + '.' + d.getDate() + ' 저장';
-        detailMemoBody.textContent = p.memo && p.memo.trim() ? p.memo : '작성된 상세 메모가 없습니다.';
+        const rawMemoText = p.memo && p.memo.trim() ? p.memo : '작성된 상세 메모가 없습니다.';
+        detailMemoBody.innerHTML = linkifyMemoPhones(rawMemoText);
         const detailPhotoWrap = document.getElementById('detailPhotoWrap');
         const detailPhotoImg = document.getElementById('detailPhotoImg');
         detailPhotoImg.removeAttribute('src');
