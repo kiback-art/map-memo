@@ -258,6 +258,54 @@
       background: var(--primary-soft);
     }
 
+    /* Unified Add-Pin Pick Location Mode */
+    .pick-mode-banner {
+      display: none;
+      position: absolute;
+      top: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 22;
+      background: var(--primary);
+      color: #fff;
+      padding: 8px 10px 8px 14px;
+      border-radius: 999px;
+      box-shadow: var(--shadow-lg);
+      font-size: 0.84rem;
+      font-weight: 700;
+      align-items: center;
+      gap: 10px;
+      white-space: nowrap;
+      max-width: calc(100% - 24px);
+    }
+
+    .pick-mode-banner.open {
+      display: flex;
+    }
+
+    .pick-mode-cancel {
+      height: 26px;
+      padding: 0 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.55);
+      background: rgba(255, 255, 255, 0.16);
+      color: #fff;
+      font-size: 0.78rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    #map.pick-location-mode,
+    #map.pick-location-mode .leaflet-grab {
+      cursor: crosshair !important;
+    }
+
+    #map.pick-location-mode .leaflet-marker-pane .custom-pin-wrap,
+    #map.pick-location-mode .leaflet-tooltip-pane .pin-title-label {
+      pointer-events: none !important;
+      opacity: 0.65;
+    }
+
     /* Search & Filter Row */
     .filter-bar {
       display: flex;
@@ -995,7 +1043,11 @@
 
     <main class="workspace">
       <div id="map"></div>
-      <div class="map-hint">지도를 탭하면 그 위치에 바로 메모를 추가할 수 있어요</div>
+      <div class="pick-mode-banner" id="pickModeBanner" role="status" aria-live="polite">
+        <span>새 핀을 추가할 위치를 탭하세요</span>
+        <button type="button" class="pick-mode-cancel" id="cancelPickModeBtn">취소</button>
+      </div>
+      <div class="map-hint" id="mapHintText">상단 '추가' 버튼을 눌러 새 핀을 등록하세요</div>
 
       <div class="map-floating-controls">
         <button type="button" class="float-btn" id="recordTrackBtn" title="GPS 이동동선 녹화 시작/중단">
@@ -1207,6 +1259,19 @@
     </div>
   </div>
 
+  <!-- Add Pin Method Choice Modal -->
+  <div class="modal-backdrop" id="addChoiceModal" role="dialog" aria-modal="true" aria-labelledby="addChoiceTitle">
+    <div class="confirm-card" style="max-width:340px;">
+      <h3 id="addChoiceTitle">새 핀 추가 방법</h3>
+      <p style="margin-bottom:14px;">어느 위치에 새 핀을 추가할까요?</p>
+      <div style="display:flex; flex-direction:column; gap:8px;">
+        <button type="button" class="btn btn-primary" id="addAtCurrentLocBtn">현재 위치에 새 핀 추가</button>
+        <button type="button" class="btn" id="addFromMapBtn">지도에서 새 핀 추가</button>
+        <button type="button" class="btn" id="cancelAddChoiceBtn" style="color:var(--text-muted);">취소</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Nearby Overlapping Pins Picker Modal -->
   <div class="modal-backdrop" id="nearbyPickerModal" role="dialog" aria-modal="true" aria-labelledby="nearbyPickerTitle">
     <div class="modal-card" style="max-width:380px;">
@@ -1277,7 +1342,32 @@
       let catMigratedV3 = false;
       let pendingPinPhoto = '';
       let activePinId = null;
+      let isPickLocationMode = false;
       const pinTooltipEls = new Map();
+      const pinMarkers = new Map();
+      const pinViewOrder = [];
+
+      function bumpPinViewOrder(pinId) {
+        if (!pinId) return;
+        const idx = pinViewOrder.indexOf(pinId);
+        if (idx !== -1) pinViewOrder.splice(idx, 1);
+        pinViewOrder.push(pinId);
+        applyPinLayerOrder();
+      }
+
+      function applyPinLayerOrder() {
+        pinMarkers.forEach((m) => m.setZIndexOffset(0));
+        pinTooltipEls.forEach((el) => {
+          el.style.zIndex = '';
+        });
+        pinViewOrder.forEach((id, idx) => {
+          const rank = idx + 1;
+          const m = pinMarkers.get(id);
+          if (m) m.setZIndexOffset(Math.min(rank * 2, 900));
+          const el = pinTooltipEls.get(id);
+          if (el) el.style.zIndex = String(1000 + rank);
+        });
+      }
       let selectedTrackId = null;
       let editingPinId = null;
       let formCategory = '자재/현장';
@@ -1746,6 +1836,7 @@
         pinCountBadge.textContent = visible.length + '곳';
         markerLayerGroup.clearLayers();
         pinTooltipEls.clear();
+        pinMarkers.clear();
 
         visible.forEach((p) => {
           const color = CAT_COLORS[p.category] || '#2563eb';
@@ -1762,6 +1853,7 @@
 
           marker.on('click', () => handlePinSelect(p.id));
           marker.addTo(markerLayerGroup);
+          pinMarkers.set(p.id, marker);
 
           if (showLabels) {
             const tt = marker.getTooltip();
@@ -1770,6 +1862,10 @@
                 const el = tt.getElement();
                 if (el) {
                   pinTooltipEls.set(p.id, el);
+                  const orderIdx = pinViewOrder.indexOf(p.id);
+                  if (orderIdx !== -1) {
+                    el.style.zIndex = String(1000 + orderIdx + 1);
+                  }
                   el.addEventListener('click', (ev) => {
                     ev.stopPropagation();
                     handlePinSelect(p.id);
@@ -1779,6 +1875,8 @@
             }
           }
         });
+
+        applyPinLayerOrder();
 
         renderTracksOnMap(visible);
         renderDrawerList(visible);
@@ -1911,6 +2009,7 @@
       }
 
       function handlePinSelect(pinId) {
+        if (isPickLocationMode) return;
         const target = pins.find((item) => item.id === pinId);
         if (!target) return;
         const visible = getFilteredPins();
@@ -1971,6 +2070,7 @@
         const p = pins.find((item) => item.id === pinId);
         if (!p) return;
         activePinId = pinId;
+        bumpPinViewOrder(pinId);
         selectedTrackId = p.trackId || null;
         renderTracksOnMap(getFilteredPins());
 
@@ -2090,7 +2190,27 @@
       }
 
       // Event Listeners
+      function setPickLocationMode(enabled) {
+        isPickLocationMode = !!enabled;
+        const mapEl = document.getElementById('map');
+        const banner = document.getElementById('pickModeBanner');
+        const hintEl = document.getElementById('mapHintText');
+        if (mapEl) mapEl.classList.toggle('pick-location-mode', isPickLocationMode);
+        if (banner) banner.classList.toggle('open', isPickLocationMode);
+        if (hintEl) hintEl.style.display = isPickLocationMode ? 'none' : '';
+        if (isPickLocationMode) {
+          listDrawer.classList.remove('open');
+          toggleListBtn.classList.remove('active');
+          settingsBar.classList.remove('open');
+          toggleSettingsBtn.classList.remove('active');
+          detailModal.classList.remove('open');
+          nearbyPickerModal.classList.remove('open');
+        }
+      }
+
       map.on('click', (e) => {
+        if (!isPickLocationMode) return;
+        setPickLocationMode(false);
         openForm(null, e.latlng.lat, e.latlng.lng);
       });
 
@@ -2373,9 +2493,61 @@
         }
       }
 
+      const addChoiceModal = document.getElementById('addChoiceModal');
+
       openNewModalBtn.addEventListener('click', () => {
-        if (myLocCoords) openForm(null, myLocCoords.lat, myLocCoords.lng);
-        else openForm(null);
+        if (isPickLocationMode) {
+          setPickLocationMode(false);
+          return;
+        }
+        addChoiceModal.classList.add('open');
+      });
+
+      document.getElementById('cancelAddChoiceBtn').addEventListener('click', () => {
+        addChoiceModal.classList.remove('open');
+      });
+
+      addChoiceModal.addEventListener('click', (e) => {
+        if (e.target === addChoiceModal) addChoiceModal.classList.remove('open');
+      });
+
+      document.getElementById('addAtCurrentLocBtn').addEventListener('click', () => {
+        addChoiceModal.classList.remove('open');
+        if (myLocCoords) {
+          openForm(null, myLocCoords.lat, myLocCoords.lng);
+          return;
+        }
+        if (!navigator.geolocation) {
+          showToast('GPS를 지원하지 않아 현재 지도 중심으로 엽니다.');
+          openForm(null);
+          return;
+        }
+        showToast('현재 위치를 확인하는 중...');
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            const { latitude, longitude, heading } = pos.coords;
+            myLocCoords = { lat: latitude, lng: longitude };
+            if (typeof heading === 'number' && !Number.isNaN(heading)) {
+              myLocHeading = heading;
+            }
+            renderMyLocationMarker();
+            map.flyTo([latitude, longitude], Math.max(map.getZoom(), 17));
+            openForm(null, latitude, longitude);
+          },
+          () => {
+            showToast('현재 위치를 가져오지 못했습니다. 위치 권한을 확인해 주세요.');
+          },
+          { enableHighAccuracy: true, timeout: 8000 }
+        );
+      });
+
+      document.getElementById('addFromMapBtn').addEventListener('click', () => {
+        addChoiceModal.classList.remove('open');
+        setPickLocationMode(true);
+      });
+
+      document.getElementById('cancelPickModeBtn').addEventListener('click', () => {
+        setPickLocationMode(false);
       });
 
       myLocationBtn.addEventListener('click', () => {
@@ -2692,6 +2864,8 @@
       document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
           if (confirmModal.classList.contains('open')) confirmModal.classList.remove('open');
+          else if (addChoiceModal.classList.contains('open')) addChoiceModal.classList.remove('open');
+          else if (isPickLocationMode) setPickLocationMode(false);
           else if (nearbyPickerModal.classList.contains('open')) nearbyPickerModal.classList.remove('open');
           else if (formModal.classList.contains('open')) closeForm();
           else if (detailModal.classList.contains('open')) closeDetail();
