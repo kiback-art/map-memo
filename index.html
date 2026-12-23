@@ -239,6 +239,25 @@
       background: var(--surface-2);
     }
 
+    .nearby-picker-item {
+      width: 100%;
+      text-align: left;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--surface-2);
+      color: var(--text);
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .nearby-picker-item:hover {
+      border-color: var(--primary);
+      background: var(--primary-soft);
+    }
+
     /* Search & Filter Row */
     .filter-bar {
       display: flex;
@@ -1188,6 +1207,17 @@
     </div>
   </div>
 
+  <!-- Nearby Overlapping Pins Picker Modal -->
+  <div class="modal-backdrop" id="nearbyPickerModal" role="dialog" aria-modal="true" aria-labelledby="nearbyPickerTitle">
+    <div class="modal-card" style="max-width:380px;">
+      <div class="modal-header">
+        <h2 id="nearbyPickerTitle">이 근처 위치 선택</h2>
+        <button type="button" class="icon-btn" id="closeNearbyPickerBtn" style="height:32px; min-width:32px;">✕</button>
+      </div>
+      <div class="modal-body" id="nearbyPickerBody" style="gap:8px;"></div>
+    </div>
+  </div>
+
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script>
@@ -1247,6 +1277,7 @@
       let catMigratedV3 = false;
       let pendingPinPhoto = '';
       let activePinId = null;
+      const pinTooltipEls = new Map();
       let selectedTrackId = null;
       let editingPinId = null;
       let formCategory = '자재/현장';
@@ -1714,6 +1745,7 @@
         const visible = getFilteredPins();
         pinCountBadge.textContent = visible.length + '곳';
         markerLayerGroup.clearLayers();
+        pinTooltipEls.clear();
 
         visible.forEach((p) => {
           const color = CAT_COLORS[p.category] || '#2563eb';
@@ -1728,7 +1760,7 @@
             });
           }
 
-          marker.on('click', () => openDetail(p.id));
+          marker.on('click', () => handlePinSelect(p.id));
           marker.addTo(markerLayerGroup);
 
           if (showLabels) {
@@ -1737,9 +1769,10 @@
               setTimeout(() => {
                 const el = tt.getElement();
                 if (el) {
+                  pinTooltipEls.set(p.id, el);
                   el.addEventListener('click', (ev) => {
                     ev.stopPropagation();
-                    openDetail(p.id);
+                    handlePinSelect(p.id);
                   });
                 }
               }, 0);
@@ -1863,6 +1896,76 @@
           showToast('주소 검색에 실패했습니다. 위·경도 좌표를 직접 입력해 보세요.');
         }
       }
+
+      const nearbyPickerModal = document.getElementById('nearbyPickerModal');
+      const nearbyPickerTitle = document.getElementById('nearbyPickerTitle');
+      const nearbyPickerBody = document.getElementById('nearbyPickerBody');
+
+      function rectsOverlap(a, b, pad) {
+        return !(
+          a.right + pad < b.left ||
+          a.left - pad > b.right ||
+          a.bottom + pad < b.top ||
+          a.top - pad > b.bottom
+        );
+      }
+
+      function handlePinSelect(pinId) {
+        const target = pins.find((item) => item.id === pinId);
+        if (!target) return;
+        const visible = getFilteredPins();
+        const targetPt = map.latLngToContainerPoint([target.lat, target.lng]);
+        const targetEl = showLabels ? pinTooltipEls.get(pinId) : null;
+        const targetRect = targetEl ? targetEl.getBoundingClientRect() : null;
+
+        const nearby = visible.filter((other) => {
+          const otherPt = map.latLngToContainerPoint([other.lat, other.lng]);
+          if (targetPt.distanceTo(otherPt) <= 36) return true;
+          if (targetRect) {
+            const otherEl = pinTooltipEls.get(other.id);
+            if (otherEl && rectsOverlap(targetRect, otherEl.getBoundingClientRect(), 4)) {
+              return true;
+            }
+          }
+          return false;
+        });
+
+        if (nearby.length <= 1) {
+          openDetail(pinId);
+          return;
+        }
+
+        nearby.sort((a, b) => String(a.title || '').localeCompare(String(b.title || ''), 'ko'));
+        nearbyPickerTitle.textContent = '이 근처에 저장된 ' + nearby.length + '곳';
+        nearbyPickerBody.innerHTML = nearby.map((p) => {
+          const color = CAT_COLORS[p.category] || '#2563eb';
+          const preview = p.memo || p.addressNote || '메모 없음';
+          return (
+            '<button type="button" class="nearby-picker-item" data-pick-id="' + escapeHtml(p.id) + '">' +
+              '<div style="display:flex; align-items:center; justify-content:space-between; gap:8px; width:100%;">' +
+                '<strong style="font-size:0.92rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">' + escapeHtml(p.title) + '</strong>' +
+                '<span class="place-item-cat" style="background:' + color + '; flex-shrink:0;">' + escapeHtml(p.category) + '</span>' +
+              '</div>' +
+              '<span style="font-size:0.78rem; color:var(--text-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; width:100%;">' + escapeHtml(preview) + '</span>' +
+            '</button>'
+          );
+        }).join('');
+        nearbyPickerModal.classList.add('open');
+      }
+
+      document.getElementById('closeNearbyPickerBtn').addEventListener('click', () => {
+        nearbyPickerModal.classList.remove('open');
+      });
+      nearbyPickerModal.addEventListener('click', (e) => {
+        if (e.target === nearbyPickerModal) nearbyPickerModal.classList.remove('open');
+      });
+      nearbyPickerBody.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-pick-id]');
+        if (!btn) return;
+        const pid = btn.dataset.pickId;
+        nearbyPickerModal.classList.remove('open');
+        openDetail(pid);
+      });
 
       function openDetail(pinId) {
         const p = pins.find((item) => item.id === pinId);
@@ -2589,6 +2692,7 @@
       document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
           if (confirmModal.classList.contains('open')) confirmModal.classList.remove('open');
+          else if (nearbyPickerModal.classList.contains('open')) nearbyPickerModal.classList.remove('open');
           else if (formModal.classList.contains('open')) closeForm();
           else if (detailModal.classList.contains('open')) closeDetail();
         }
